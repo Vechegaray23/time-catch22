@@ -1,0 +1,11 @@
+include LICENSE
+include THIRD_PARTY_LICENSES
+include README.md
+include CHANGELOG.md
+include DECISIONES.md
+include PUBLICAR.md
+include pyproject.toml
+include setup.py
+recursive-include src/tcatch/c *.h *.c
+recursive-include tests *.py *.c
+recursive-include benchmarks *.py

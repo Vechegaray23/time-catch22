@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pruebas:
+    name: ${{ matrix.os }} (${{ matrix.cc }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            cc: gcc
+            python-version: "3.10"
+          - os: ubuntu-latest
+            cc: clang
+            python-version: "3.12"
+          - os: ubuntu-latest
+            cc: gcc
+            python-version: "3.13"
+          - os: macos-latest
+            cc: clang
+            python-version: "3.11"
+          - os: macos-latest
+            cc: clang
+            python-version: "3.12"
+          - os: windows-latest
+            cc: msvc
+            python-version: "3.10"
+          - os: windows-latest
+            cc: msvc
+            python-version: "3.12"
+          - os: windows-latest
+            cc: msvc
+            python-version: "3.13"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Instalar compilador Clang en Linux
+        if: runner.os == 'Linux' && matrix.cc == 'clang'
+        run: sudo apt-get update && sudo apt-get install -y clang
+
+      - name: Instalar dependencias de compilación y pruebas
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "setuptools>=77.0" "packaging>=24.2" "pytest>=7.4" "numpy==2.2.6" "astropy==7.2.0" "pandas>=2.0"
+
+      # TCATCH_ESTRICTO=1 agrega -Wpedantic -Werror (GCC/Clang) o /WX (MSVC).
+      # La compilación por defecto (sdist) no convierte advertencias en errores.
+      - name: Compilar extensión con advertencias estrictas
+        shell: bash
+        env:
+          CC: ${{ matrix.cc != 'msvc' && matrix.cc || '' }}
+          TCATCH_ESTRICTO: "1"
+        run: |
+          python -m pip install --no-build-isolation --no-deps -e .
+
+      - name: Ejecutar pruebas rápidas
+        run: pytest tests -v -m "not slow"
+
+      - name: Ejecutar pruebas lentas (1M puntos / 1M series)
+        if: matrix.python-version == '3.12' && matrix.cc != 'clang'
+        run: pytest tests -v -m "slow"
+
+  sanitizers:
+    name: Linux ASan + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "setuptools>=77.0" "packaging>=24.2" "pytest>=7.4" "numpy==2.2.6" "astropy==7.2.0" "pandas>=2.0"
+
+      - name: Generar corpus binario y ejecutar c_asan_runner con ASan + UBSan (detect_leaks=1)
+        run: |
+          python -c '
+          import struct, numpy as np
+          from tests.corpus import generar_corpus_principal
+          ys, xs, xs_ref, _ = generar_corpus_principal()
+          with open("/tmp/corpus.bin", "wb") as f:
+              f.write(struct.pack("<q", len(ys)))
+              for y, x in zip(ys, xs_ref):
+                  ya = np.ascontiguousarray(y, dtype=np.float64)
+                  xa = np.ascontiguousarray(x, dtype=np.float64)
+                  f.write(struct.pack("<q", len(ya)))
+                  if len(ya) > 0:
+                      f.write(ya.tobytes())
+                      f.write(xa.tobytes())
+          '
+          gcc -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -fno-fast-math -ffp-contract=off \
+              -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all \
+              -Isrc/tcatch/c \
+              tests/c_asan_runner.c \
+              src/tcatch/c/tcatch_util.c \
+              src/tcatch/c/tcatch_preproc.c \
+              src/tcatch/c/tcatch_sacf.c \
+              src/tcatch/c/tcatch_fluct.c \
+              src/tcatch/c/tcatch_lombscargle.c \
+              src/tcatch/c/tcatch_features.c \
+              -lm -o /tmp/c_asan_runner
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 /tmp/c_asan_runner /tmp/corpus.bin
+
+      - name: Compilar extensión Python con ASan + UBSan y correr pytest
+        run: |
+          TCATCH_ESTRICTO=1 \
+          TCATCH_EXTRA_CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all" \
+          TCATCH_EXTRA_LDFLAGS="-fsanitize=address,undefined" \
+          python setup.py build_ext --inplace --force
+          LIBASAN=$(gcc -print-file-name=libasan.so)
+          LD_PRELOAD="$LIBASAN" ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+            PYTHONPATH=src pytest tests -v -m "not slow"

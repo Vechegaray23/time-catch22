@@ -1,0 +1,50 @@
+THIRD_PARTY_LICENSES
+====================
+
+El núcleo en C y la interfaz Python de `tcatch` son código original bajo licencia
+MIT, implementados a partir de la especificación `tcatch.py` y las publicaciones
+científicas citadas en `README.md`. Ningún código proviene de `catch22` ni de
+`pycatch22` (GPL v3).
+
+Componentes adaptados de terceros:
+
+1. Astropy — Periodograma de Lomb-Scargle (`src/tcatch/c/tcatch_lombscargle.c`)
+   - Origen: https://github.com/astropy/astropy
+   - Versión de referencia: astropy 7.2.0
+   - Archivos adaptados:
+     * `astropy/timeseries/periodograms/lombscargle/implementations/cython_impl.pyx`
+       (método exacto `_standard_lomb_scargle` sin término constante)
+     * `astropy/timeseries/periodograms/lombscargle/implementations/fast_impl.py`
+       (método rápido de Press y Rybicki)
+     * `astropy/timeseries/periodograms/lombscargle/implementations/utils.py`
+       (`extirpolate`, `trig_sum`, `bitceil`)
+   - Licencia: BSD-3-Clause
+
+   Aviso de copyright original de Astropy:
+
+   Copyright (c) 2011-2024, Astropy Developers
+
+   All rights reserved.
+
+   Redistribution and use in source and binary forms, with or without modification,
+   are permitted provided that the following conditions are met:
+
+   * Redistributions of source code must retain the above copyright notice, this
+     list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above copyright notice, this
+     list of conditions and the following disclaimer in the documentation and/or
+     other materials provided with the distribution.
+   * Neither the name of the Astropy Team nor the names of its contributors may be
+     used to endorse or promote products derived from this software without
+     specific prior written permission.
+
+   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+   ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+   WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+   DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+   ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+   (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+   LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+   ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+   (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

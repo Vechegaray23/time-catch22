@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Construcción y empaquetado
+build/
+dist/
+wheelhouse/
+*.egg-info/
+.eggs/
+*.egg
+
+# Binarios compilados (extensión C, objetos, depuración)
+*.so
+*.pyd
+*.dylib
+*.dll
+*.o
+*.obj
+*.lib
+*.exp
+*.pdb
+*.dSYM/
+
+# Corpus binario temporal del runner ASan/UBSan
+*.bin
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
