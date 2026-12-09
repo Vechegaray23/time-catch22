@@ -61,7 +61,7 @@ jobs:
         uses: docker/setup-qemu-action@v3
 
       - name: Construir y probar wheels con cibuildwheel
-        uses: pypa/cibuildwheel@v2.22.0
+        uses: pypa/cibuildwheel@v4.3.5
         env:
           CIBW_ARCHS_LINUX: ${{ runner.os == 'Linux' && matrix.archs || '' }}
           CIBW_ARCHS_MACOS: ${{ runner.os == 'macOS' && matrix.archs || '' }}

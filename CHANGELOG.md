@@ -24,5 +24,13 @@
 - `-Wpedantic` y `-Werror` (`/WX` en MSVC) ya no están en la compilación por defecto: se activan con `TCATCH_ESTRICTO=1`, que usan el CI y los builds de desarrollo. Instalar desde el sdist con un compilador más nuevo no falla por advertencias nuevas.
 - MSVC: `/fp:precise` sin `/fp:contract`, más `#pragma fp_contract(off)` en `tcatch_interno.h` para evitar la contracción a FMA también en versiones anteriores a Visual Studio 2022.
 
+### Wheels y CI
+- `cibuildwheel` actualizado de v2.22.0 a v4.3.5, que incluye CPython 3.14 y 3.15: ahora se publican wheels `cp314` y `cp315` en Linux (manylinux y musllinux, `x86_64` y `aarch64`), macOS (`x86_64` y `arm64`) y Windows (`AMD64` y `ARM64`). Se siguen excluyendo las variantes free-threaded (`cp31?t-*`, incluidas `3.14t` y `3.15t`).
+- Las pruebas de los wheels usan el extra `test` (`test-extras`). `numpy` del extra: `2.2.6` en Python 3.10 a 3.13, `2.3.5` en 3.14 y `2.5.5` en 3.15 (las versiones anteriores no tienen wheels para esas versiones de Python). `test-command` usa comillas dobles, que funcionan también en `cmd.exe` de Windows.
+- `ci.yml` agrega Python 3.14 y 3.15 en Linux, macOS y Windows, e instala las dependencias de prueba desde el extra `test`.
+- Python 3.10 se mantiene. `astropy 7.2.0` (oráculo de las pruebas) exige Python >= 3.11: el extra `test` lo instala solo desde 3.11, y en 3.10 las pruebas que comparan contra el oráculo se saltan con un motivo explícito (`@requiere_oraculo`). Las pruebas que mezclaban verificaciones del núcleo C con comparaciones contra el oráculo se dividieron para que la parte de C corra también en 3.10. Antes, el extra `test` no se podía instalar en 3.10.
+- `tests/corpus.py`: el `NaT` de la serie `datetime64[ns]` se crea con unidad explícita (`numpy 2.5` depreca `NaT` de unidad genérica). No cambia el corpus.
+- `test_estres_un_millon_de_series_cortas` mide la memoria pico de dos ejecuciones en igualdad de condiciones, liberando cada resultado antes de la siguiente; el umbral de 150 MB no cambia. Antes, el primer resultado (~176 MB) seguía vivo y la prueba fallaba en Python 3.14 sin que hubiera una fuga.
+
 ### Metadatos
 - Autor: Vicente Echegaray <vicente.ignacio.e@icloud.com>. Repositorio: `https://github.com/vechegaray23/time-catch22`.

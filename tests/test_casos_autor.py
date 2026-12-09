@@ -4,6 +4,10 @@ Casos de la sección 7 de DECISIONES.md corregidos por decisión del autor.
 Cada caso fija su resultado esperado y comprueba que la implementación en C y
 la referencia coincidan. También se verifica el SHA-256 de la referencia, para
 detectar cualquier cambio no autorizado en tests/referencia/tcatch.py.
+
+Las pruebas con sufijo _c verifican solo la implementación en C y corren
+siempre; las que usan la referencia se saltan si astropy no está disponible
+(Python 3.10, ver tests/utilidades_test.py).
 """
 
 import hashlib
@@ -15,7 +19,9 @@ import numpy as np
 
 import tcatch
 from tests.corpus import Y_UMBRAL_FANTASMA, casos_autor_corpus
-from tests.referencia import tcatch as ref
+from tests.utilidades_test import ref, requiere_oraculo
+
+RUTA_REFERENCIA = pathlib.Path(__file__).resolve().parent / "referencia" / "tcatch.py"
 
 # SHA-256 de tests/referencia/tcatch.py con los cambios autorizados (versión 0.1.0)
 SHA256_REFERENCIA = "3a7593d21ba1fef82f92b00588c55adf6f9b081a48551c96a930e42ab98bfa44"
@@ -79,35 +85,48 @@ class TestCasosAutor(unittest.TestCase):
             self.assertLessEqual(abs(c - p), 1e-9 + 1e-6 * abs(p), msg)
 
     def test_sha256_referencia(self):
-        ruta = pathlib.Path(ref.__file__)
-        sha = hashlib.sha256(ruta.read_bytes()).hexdigest()
+        # Lee el archivo sin importarlo: corre también sin astropy
+        sha = hashlib.sha256(RUTA_REFERENCIA.read_bytes()).hexdigest()
         self.assertEqual(sha, SHA256_REFERENCIA,
                          "tests/referencia/tcatch.py cambió respecto de la versión autorizada")
 
-    def test_casos_corpus_motivos_y_equivalencia(self):
+    # --- Casos del corpus (sección 7) ---
+
+    def _casos_corpus(self):
         casos = casos_autor_corpus()
         self.assertEqual([t for _, _, t in casos], list(MOTIVOS_ESPERADOS))
-        ys = [y for y, _, _ in casos]
-        xs = [x for _, x, _ in casos]
+        return [y for y, _, _ in casos], [x for _, x, _ in casos], [t for _, _, t in casos]
 
+    def _verificar_casos_corpus(self, etiqueta, res, rep, avisos, tags):
+        # Ninguno de estos casos emite advertencias de NumPy (antes: overflow, cast)
+        self.assertEqual(avisos, [])
+        self.assertEqual(rep["errores"], [])
+        for i, tag in enumerate(tags):
+            esperado = MOTIVOS_ESPERADOS[tag]
+            self.assertEqual(rep["series"][i]["motivo"], esperado, f"{etiqueta} {tag}")
+            if esperado in (MOTIVO_CONSTANTE, MOTIVO_FUERA_RANGO, MOTIVO_GRILLA):
+                for nombre in tcatch.FEATURES:
+                    self.assertTrue(np.isnan(res[nombre][i]),
+                                    f"{etiqueta} {tag} {nombre} debería ser NaN")
+
+    def test_casos_corpus_motivos_c(self):
+        ys, xs, tags = self._casos_corpus()
+        res_c, rep_c, avisos_c = _ejecutar(tcatch, ys, xs, n_jobs=2)
+        self._verificar_casos_corpus("C", res_c, rep_c, avisos_c, tags)
+
+    @requiere_oraculo
+    def test_casos_corpus_motivos_y_equivalencia(self):
+        ys, xs, tags = self._casos_corpus()
         res_c, rep_c, avisos_c = _ejecutar(tcatch, ys, xs, n_jobs=2)
         res_p, rep_p, avisos_p = _ejecutar(ref, ys, xs)
-
-        # Ninguno de estos casos emite advertencias de NumPy (antes: overflow, cast)
-        self.assertEqual(avisos_c, [])
-        self.assertEqual(avisos_p, [])
-        self.assertEqual(rep_c["errores"], [])
-        self.assertEqual(rep_p["errores"], [])
-
-        for i, (_, _, tag) in enumerate(casos):
-            esperado = MOTIVOS_ESPERADOS[tag]
-            self.assertEqual(rep_p["series"][i]["motivo"], esperado, f"referencia {tag}")
-            self.assertEqual(rep_c["series"][i]["motivo"], esperado, f"C {tag}")
+        self._verificar_casos_corpus("C", res_c, rep_c, avisos_c, tags)
+        self._verificar_casos_corpus("referencia", res_p, rep_p, avisos_p, tags)
+        for i, tag in enumerate(tags):
             for nombre in tcatch.FEATURES:
                 c, p = res_c[nombre][i], res_p[nombre][i]
                 self.assertMismoValor(c, p, f"{tag} {nombre}: c={c}, p={p}")
-                if esperado in (MOTIVO_CONSTANTE, MOTIVO_FUERA_RANGO, MOTIVO_GRILLA):
-                    self.assertTrue(np.isnan(p), f"{tag} {nombre} debería ser NaN")
+
+    # --- P1 y C2: demostraciones con NumPy (no usan la referencia) ---
 
     def test_p1_constante_detectada_antes_de_normalizar(self):
         y = np.full(50, 0.1)
@@ -122,68 +141,100 @@ class TestCasosAutor(unittest.TestCase):
             # Sin la verificación, y / inf = 0: una serie de ceros finita
             self.assertTrue(np.all((y - y.mean()) / y.std(ddof=1) == 0.0))
 
-    def test_p2_ejemplo_autor_tol_cero(self):
+    # --- P2: grilla degenerada ---
+
+    def _verificar_p2_tol_cero(self, modulo):
         eps = np.finfo(float).eps
         y = np.array([1.0, -1.0, 2.0, -2.0, 0.5])
         x = np.array([-1e20, 0.0, 1.0 - 2 * eps, 1.0 - eps, 1.0])
         # Antes: OverflowError en la referencia (abortaba el lote) y
         # ERR_RANGO_INVALIDO en C para los 22 features
-        res_c, rep_c, avisos_c = _ejecutar(tcatch, [y, y], [x, x], tol_duplicados=0.0)
-        res_p, rep_p, avisos_p = _ejecutar(ref, [y, y], [x, x], tol_duplicados=0.0)
-        self.assertEqual(avisos_c, [])
-        self.assertEqual(avisos_p, [])
-        for rep in (rep_c, rep_p):
-            self.assertEqual(rep["errores"], [])
-            for fila in rep["series"]:
-                self.assertEqual(fila["motivo"], MOTIVO_GRILLA)
-                self.assertEqual(fila["n_final"], 5)
-                self.assertTrue(np.isnan(fila["J_N"]))
+        res, rep, avisos = _ejecutar(modulo, [y, y], [x, x], tol_duplicados=0.0)
+        self.assertEqual(avisos, [])
+        self.assertEqual(rep["errores"], [])
+        for fila in rep["series"]:
+            self.assertEqual(fila["motivo"], MOTIVO_GRILLA)
+            self.assertEqual(fila["n_final"], 5)
+            self.assertTrue(np.isnan(fila["J_N"]))
         for nombre in tcatch.FEATURES:
-            self.assertTrue(np.all(np.isnan(res_c[nombre])))
-            self.assertTrue(np.all(np.isnan(res_p[nombre])))
+            self.assertTrue(np.all(np.isnan(res[nombre])))
 
-    def test_p2_dt_ref_no_finito(self):
+    def test_p2_ejemplo_autor_tol_cero_c(self):
+        self._verificar_p2_tol_cero(tcatch)
+
+    @requiere_oraculo
+    def test_p2_ejemplo_autor_tol_cero_referencia(self):
+        self._verificar_p2_tol_cero(ref)
+
+    def _verificar_p2_dt_ref_no_finito(self, modulo, sin_avisos):
         # max(x) - min(x) desborda: x normalizado tiene NaN y dt_ref = NaN.
         # La referencia emite avisos de overflow dentro de _normalizar (fuera
         # de los cambios autorizados), por eso este caso no está en el corpus.
         y = np.array([1.0, -1.0, 2.0, -2.0, 0.5])
         x = np.array([-1e308, -1e307, 0.0, 1e307, 1e308])
-        res_c, rep_c, avisos_c = _ejecutar(tcatch, [y], [x])
-        res_p, rep_p, _ = _ejecutar(ref, [y], [x])
-        self.assertEqual(avisos_c, [])
-        for rep in (rep_c, rep_p):
-            self.assertEqual(rep["errores"], [])
-            self.assertEqual(rep["series"][0]["motivo"], MOTIVO_GRILLA)
+        res, rep, avisos = _ejecutar(modulo, [y], [x])
+        if sin_avisos:
+            self.assertEqual(avisos, [])
+        self.assertEqual(rep["errores"], [])
+        self.assertEqual(rep["series"][0]["motivo"], MOTIVO_GRILLA)
         for nombre in tcatch.FEATURES:
-            self.assertTrue(np.isnan(res_c[nombre][0]))
-            self.assertTrue(np.isnan(res_p[nombre][0]))
+            self.assertTrue(np.isnan(res[nombre][0]))
 
-    def test_p2_lote_continua_tras_grilla_degenerada(self):
+    def test_p2_dt_ref_no_finito_c(self):
+        self._verificar_p2_dt_ref_no_finito(tcatch, sin_avisos=True)
+
+    @requiere_oraculo
+    def test_p2_dt_ref_no_finito_referencia(self):
+        self._verificar_p2_dt_ref_no_finito(ref, sin_avisos=False)
+
+    @staticmethod
+    def _lote_con_grilla_degenerada():
         rng = np.random.default_rng(5)
         y_ok = rng.standard_normal(40)
         x_ok = np.arange(40, dtype=np.float64)
         y_mal = np.array([1.0, -1.0, 2.0, -2.0, 0.5])
         x_mal = np.array([-1e20, 0.0, 1.0, 2.0, 3.0])
-        res_c, rep_c, _ = _ejecutar(tcatch, [y_ok, y_mal, y_ok], [x_ok, x_mal, x_ok])
-        res_p, rep_p, _ = _ejecutar(ref, [y_ok, y_mal, y_ok], [x_ok, x_mal, x_ok])
+        return [y_ok, y_mal, y_ok], [x_ok, x_mal, x_ok]
+
+    def test_p2_lote_continua_tras_grilla_degenerada_c(self):
+        ys, xs = self._lote_con_grilla_degenerada()
+        res_c, rep_c, _ = _ejecutar(tcatch, ys, xs)
+        self.assertEqual([f["motivo"] for f in rep_c["series"]], [None, MOTIVO_GRILLA, None])
+        for nombre in tcatch.FEATURES:
+            self.assertTrue(np.isnan(res_c[nombre][1]), nombre)
+            # La serie inválida no altera a las demás: las series 0 y 2 son iguales
+            self.assertMismoValor(res_c[nombre][2], res_c[nombre][0], nombre, exacto=True)
+
+    @requiere_oraculo
+    def test_p2_lote_continua_tras_grilla_degenerada(self):
+        ys, xs = self._lote_con_grilla_degenerada()
+        res_c, rep_c, _ = _ejecutar(tcatch, ys, xs)
+        res_p, rep_p, _ = _ejecutar(ref, ys, xs)
         for rep in (rep_c, rep_p):
             self.assertEqual([f["motivo"] for f in rep["series"]], [None, MOTIVO_GRILLA, None])
         for nombre in tcatch.FEATURES:
             for i in (0, 2):
                 self.assertMismoValor(res_c[nombre][i], res_p[nombre][i], nombre)
 
-    def test_p3_valores_esperados(self):
+    # --- P3: índices de ventana fuera de int64 ---
+
+    def _verificar_p3_valores(self, modulo, etiqueta):
         y, x, _ = casos_autor_corpus()[6]
-        res_c, rep_c, avisos_c = _ejecutar(tcatch, [y], [x])
-        res_p, rep_p, avisos_p = _ejecutar(ref, [y], [x])
+        res, _, avisos = _ejecutar(modulo, [y], [x])
         # Antes: 11 avisos "invalid value encountered in cast" en la referencia
-        self.assertEqual(avisos_p, [])
-        self.assertEqual(avisos_c, [])
+        self.assertEqual(avisos, [])
         for nombre in tcatch.FEATURES:
             esperado = ESPERADO_P3_NO_GRILLA.get(nombre, np.nan)
-            self.assertMismoValor(res_p[nombre][0], esperado, f"referencia {nombre}", exacto=True)
-            self.assertMismoValor(res_c[nombre][0], esperado, f"C {nombre}", exacto=True)
+            self.assertMismoValor(res[nombre][0], esperado, f"{etiqueta} {nombre}", exacto=True)
 
+    def test_p3_valores_esperados_c(self):
+        self._verificar_p3_valores(tcatch, "C")
+
+    @requiere_oraculo
+    def test_p3_valores_esperados_referencia(self):
+        self._verificar_p3_valores(ref, "referencia")
+
+    @requiere_oraculo
     def test_p3_indices_de_ventana_sin_desbordar(self):
         x = np.array([0.0, 1e-25, 2e-25, 3e-25, 4e-25, 5e-25, 1.0])
         tau = 5e-25
@@ -196,7 +247,17 @@ class TestCasosAutor(unittest.TestCase):
         # Una sola ventana válida no cubre la mitad de T: escala inválida
         self.assertTrue(np.isnan(f_dfa) and np.isnan(f_rs))
 
-    def test_p4_umbral_fantasma(self):
+    # --- P4: umbral fantasma en OutlierInclude ---
+
+    def test_p4_umbral_fantasma_c(self):
+        y = np.array(Y_UMBRAL_FANTASMA)
+        x = np.arange(30, dtype=np.float64)
+        res_c, _, _ = _ejecutar(tcatch, [y], [x])
+        for nombre, esperado in ESPERADO_P4.items():
+            self.assertEqual(res_c[nombre][0], esperado, f"C {nombre}")
+
+    @requiere_oraculo
+    def test_p4_umbral_fantasma_referencia(self):
         y = np.array(Y_UMBRAL_FANTASMA)
         x = np.arange(30, dtype=np.float64)
         info = {}
@@ -207,11 +268,9 @@ class TestCasosAutor(unittest.TestCase):
         n_bruto = int(maximo / 0.01 + 1)
         self.assertGreater((n_bruto - 1) * 0.01, maximo)
 
-        res_c, _, _ = _ejecutar(tcatch, [y], [x])
         res_p, _, _ = _ejecutar(ref, [y], [x])
         for nombre, esperado in ESPERADO_P4.items():
             self.assertEqual(res_p[nombre][0], esperado, f"referencia {nombre}")
-            self.assertEqual(res_c[nombre][0], esperado, f"C {nombre}")
 
 
 if __name__ == "__main__":

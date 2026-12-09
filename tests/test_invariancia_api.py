@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 import tcatch
-from tests.referencia import tcatch as ref
+from tests.utilidades_test import ref, requiere_oraculo
 
 
 class TestInvarianciaYApi(unittest.TestCase):
@@ -115,6 +115,27 @@ class TestInvarianciaYApi(unittest.TestCase):
             np.testing.assert_array_equal(res_plano[nombre], res_lista[nombre])
 
     def test_excepciones_y_warnings_api(self):
+        with self.assertRaises(ValueError):
+            tcatch.calcular_features([[1.0, 2.0]], [[0.0, 1.0], [0.0, 1.0]])
+        with self.assertRaises(KeyError):
+            tcatch.calcular_features([[1.0, 2.0]], [[0.0, 1.0]], features=["NO_EXISTE"])
+        with self.assertRaises(ValueError):
+            tcatch.calcular_features([[1.0, 2.0]], [[0.0, 1.0]], n_jobs=0)
+        with self.assertRaises(ValueError):
+            tcatch.calcular_features_plano([1.0, 2.0], [0.0, 1.0])
+        with self.assertRaises(ValueError):
+            tcatch.calcular_features_plano(
+                [1.0, 2.0], [0.0, 1.0], largos=[2], offsets=[0, 2]
+            )
+
+        with warnings.catch_warnings(record=True) as wc:
+            warnings.simplefilter("always")
+            tcatch.calcular_features([np.ones(10)], [np.arange(10.0)])
+        self.assertEqual(len(wc), 1)
+        self.assertTrue(issubclass(wc[0].category, RuntimeWarning))
+
+    @requiere_oraculo
+    def test_excepciones_y_warnings_iguales_a_referencia(self):
         with self.assertRaises(ValueError) as cm_len:
             tcatch.calcular_features([[1.0, 2.0]], [[0.0, 1.0], [0.0, 1.0]])
         with self.assertRaises(ValueError) as cm_ref:
@@ -126,15 +147,6 @@ class TestInvarianciaYApi(unittest.TestCase):
         with self.assertRaises(KeyError) as cm_kref:
             ref.calcular_features([[1.0, 2.0]], [[0.0, 1.0]], features=["NO_EXISTE"])
         self.assertEqual(str(cm_k.exception), str(cm_kref.exception))
-
-        with self.assertRaises(ValueError):
-            tcatch.calcular_features([[1.0, 2.0]], [[0.0, 1.0]], n_jobs=0)
-        with self.assertRaises(ValueError):
-            tcatch.calcular_features_plano([1.0, 2.0], [0.0, 1.0])
-        with self.assertRaises(ValueError):
-            tcatch.calcular_features_plano(
-                [1.0, 2.0], [0.0, 1.0], largos=[2], offsets=[0, 2]
-            )
 
         # Texto exacto del RuntimeWarning
         with warnings.catch_warnings(record=True) as wc:
@@ -178,6 +190,16 @@ class TestInvarianciaYApi(unittest.TestCase):
         self.assertEqual(rep_pl_vacio, {"series": [], "errores": []})
 
         # Mezcla de entradas inválidas sin lanzar excepción
+        ys_inv, xs_inv = self._entradas_invalidas()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            res_c, rep_c = tcatch.calcular_features(ys_inv, xs_inv, con_reporte=True)
+        self.assertEqual(len(rep_c["series"]), len(ys_inv))
+        for nombre in tcatch.FEATURES:
+            self.assertTrue(np.all(np.isnan(res_c[nombre])))
+
+    @staticmethod
+    def _entradas_invalidas():
         ys_inv = [
             np.empty(0),
             np.ones((2, 3)),
@@ -192,6 +214,11 @@ class TestInvarianciaYApi(unittest.TestCase):
             [0.0, 1.0, 2.0],
             pd.Timestamp("2020-01-01"),
         ]
+        return ys_inv, xs_inv
+
+    @requiere_oraculo
+    def test_entradas_invalidas_igual_que_referencia(self):
+        ys_inv, xs_inv = self._entradas_invalidas()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             res_c, rep_c = tcatch.calcular_features(ys_inv, xs_inv, con_reporte=True)

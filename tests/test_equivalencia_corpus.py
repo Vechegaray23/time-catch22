@@ -7,10 +7,10 @@ import numpy as np
 
 import tcatch
 from tests.corpus import generar_corpus_lento, generar_corpus_principal
-from tests.referencia import tcatch as ref
-from tests.utilidades_test import slow_mark
+from tests.utilidades_test import ref, requiere_oraculo, slow_mark
 
 
+@requiere_oraculo
 class TestEquivalenciaCorpus(unittest.TestCase):
     """Compara la implementación en C contra la referencia sobre >= 2.000 series."""
 

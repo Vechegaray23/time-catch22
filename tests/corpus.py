@@ -306,7 +306,7 @@ def generar_corpus_principal(semilla: int = 20261209):
         x_dt64_ref = (offs_ns - offs_ns[0]).astype(np.float64)
         if k % 3 == 0:
             x_dt64 = x_dt64.copy()
-            x_dt64[3] = np.datetime64("NaT")
+            x_dt64[3] = np.datetime64("NaT", "ns")
             x_dt64_ref = x_dt64_ref.copy()
             x_dt64_ref[3] = np.nan
         agregar(y_base, x_dt64, "tipo_datetime64", x_ref=x_dt64_ref)

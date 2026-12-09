@@ -112,7 +112,7 @@ Valores posibles de `motivo` (la serie queda total o parcialmente en `NaN`):
 
 ## Plataformas soportadas
 
-- **Python**: CPython >= 3.10.
+- **Python**: CPython >= 3.10 (wheels para 3.10 a 3.15; las variantes free-threaded `3.14t` y `3.15t` no se declaran compatibles).
 - **Sistemas operativos y arquitecturas**:
   - Linux `x86_64` y `aarch64` (`manylinux` y `musllinux`)
   - macOS `x86_64` y `arm64`
@@ -126,6 +126,8 @@ cd time-catch22
 python -m pip install -e ".[test]"
 python -m pytest tests -m "not slow"
 ```
+
+Las pruebas de equivalencia comparan contra la implementación de referencia (`tests/referencia/tcatch.py`), que usa `astropy 7.2.0` y exige Python >= 3.11. En Python 3.10 el extra `test` no instala `astropy`: esas pruebas se saltan (`pytest -rs` muestra el motivo) y el resto de la suite corre igual.
 
 La compilación por defecto usa `-O3 -std=c11 -Wall -Wextra -fno-fast-math -ffp-contract=off` (GCC/Clang) o `/O2 /W4 /fp:precise /std:c11` (MSVC, sin `/fp:contract`) y no convierte advertencias en errores. Para desarrollo, `TCATCH_ESTRICTO=1` agrega `-Wpedantic -Werror` (o `/WX` en MSVC), igual que el CI:
 

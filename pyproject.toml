@@ -24,6 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
@@ -40,10 +41,17 @@ Issues = "https://github.com/vechegaray23/time-catch22/issues"
 Changelog = "https://github.com/vechegaray23/time-catch22/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+# Versiones con las que se verifica la equivalencia. numpy 2.2.6 no tiene
+# wheels para Python 3.14 ni 3.15, y numpy 2.3.5 no los tiene para 3.15 (los
+# primeros cp315 son de numpy 2.5.2). astropy (oráculo) siempre en 7.2.0, que
+# exige Python >= 3.11: en 3.10 no se instala y las pruebas que comparan contra
+# el oráculo se saltan (DECISIONES.md, sección 9).
 test = [
     "pytest>=7.4",
-    "numpy==2.2.6",
-    "astropy==7.2.0",
+    "numpy==2.2.6; python_version < '3.14'",
+    "numpy==2.3.5; python_version == '3.14'",
+    "numpy==2.5.5; python_version >= '3.15'",
+    "astropy==7.2.0; python_version >= '3.11'",
     "pandas>=2.0",
 ]
 
@@ -51,10 +59,14 @@ test = [
 where = ["src"]
 
 [tool.cibuildwheel]
-build = "cp310-* cp311-* cp312-* cp313-* cp314-*"
-skip = ["*-win32", "*-manylinux_i686", "*-musllinux_i686", "pp*", "*t-*"]
-test-requires = ["pytest>=7.4", "numpy==2.2.6", "astropy==7.2.0", "pandas>=2.0"]
-test-command = "pytest {project}/tests -m 'not slow'"
+# build limita a CPython 3.10-3.15 y skip excluye las variantes free-threaded
+# (3.14t, 3.15t), que cibuildwheel 4.x construye por defecto y que no se
+# declaran compatibles (DECISIONES.md, sección 3.5).
+build = "cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*"
+skip = ["*-win32", "cp31?t-*"]
+test-extras = ["test"]
+# Comillas dobles: cmd.exe (Windows) no reconoce las simples
+test-command = 'pytest {project}/tests -m "not slow"'
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

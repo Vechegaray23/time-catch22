@@ -11,50 +11,70 @@ import warnings
 import numpy as np
 
 import tcatch
-from tests.referencia import tcatch as ref
+from tests.utilidades_test import ref, requiere_oraculo
+
+
+def _series_centinelas():
+    """Series que recorren ramas críticas y valores centinela del núcleo C."""
+    rng = np.random.default_rng(2026)
+    # 1. LS exacto vs LS rápido (a ambos lados de LS_MAX_EXACTO = 20_000_000)
+    x_ex = np.arange(2400, dtype=np.float64)
+    x_ex[-1] += 3000.0
+    y_ex = np.sin(0.2 * np.arange(2400)) + 0.1 * rng.standard_normal(2400)
+
+    x_rap = np.arange(2500, dtype=np.float64)
+    x_rap[-1] += 3000.0
+    y_rap = np.sin(0.2 * np.arange(2500)) + 0.1 * rng.standard_normal(2500)
+
+    # 2. Menos de FLUCT_MIN_ESCALAS (N=20 -> M=10 -> <12 escalas -> NaN)
+    y_corta = rng.standard_normal(20)
+    x_corta = np.arange(20, dtype=np.float64)
+
+    # 3. Desviación no finita: (1e200)^2 desborda. Antes de la decisión del
+    #    autor (DECISIONES.md, sección 7) esta serie se convertía en ceros y
+    #    su S-ACF NaN llegaba al centinela J; ahora es una serie inválida.
+    x_mono = np.arange(5, dtype=np.float64)
+    y_mono = np.array([-1e200, 1e200, -1e200, 1e200, -1e200])
+
+    # 4. Wang con N=5 (matriz rango deficiente, residuos nulos -> 0.0)
+    y_w5 = np.array([1.0, -2.0, 3.0, -1.0, 0.5])
+    x_w5 = np.array([0.0, 0.2, 0.4, 0.7, 1.0])
+
+    # 5. OutlierInclude con max(y_norm) < 0.01 -> 0.0 en rama positiva
+    y_out_bajo = np.concatenate([np.full(10500, 1.0), [-10500.0]])
+    x_out_bajo = np.arange(10501, dtype=np.float64)
+
+    # 6. TransitionMatrix sin pares resueltos
+    x_tm = np.array([0.0, 1.0, 2.0, 20.0, 21.0, 22.0])
+    y_tm = np.array([-3.0, -2.0, -1.0, 1.0, 2.0, 3.0])
+
+    # 7. S-ACF sin mínimo local interior (centinela J = 2 en CO_FirstMin_ac_T)
+    y_sin_min = np.array([-1.0, 2.0])
+    x_sin_min = np.array([0.0, 5.0])
+
+    ys = [y_ex, y_rap, y_corta, y_mono, y_w5, y_out_bajo, y_tm, y_sin_min]
+    xs = [x_ex, x_rap, x_corta, x_mono, x_w5, x_out_bajo, x_tm, x_sin_min]
+    return ys, xs
 
 
 class TestRamasYConstantes(unittest.TestCase):
+    def test_centinelas_y_ramas_criticas_c(self):
+        ys, xs = _series_centinelas()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            rc = tcatch.calcular_features(ys, xs, n_jobs=2)
+
+        # Verificación puntual de valores centinela esperados
+        self.assertTrue(np.isnan(rc["SC_FluctAnal_2_dfa_50_1_2_logi_prop_r1_T"][2]))
+        for nombre in tcatch.FEATURES:
+            self.assertTrue(np.isnan(rc[nombre][3]), f"{nombre} serie 3")
+        self.assertEqual(rc["CO_FirstMin_ac_T"][7], 2.0)
+        self.assertEqual(rc["PD_PeriodicityWang_th0_01_T"][4], 0.0)
+        self.assertEqual(rc["DN_OutlierInclude_p_001_mdrmd_T"][5], 0.0)
+
+    @requiere_oraculo
     def test_centinelas_y_ramas_criticas(self):
-        rng = np.random.default_rng(2026)
-        # 1. LS exacto vs LS rápido (a ambos lados de LS_MAX_EXACTO = 20_000_000)
-        x_ex = np.arange(2400, dtype=np.float64)
-        x_ex[-1] += 3000.0
-        y_ex = np.sin(0.2 * np.arange(2400)) + 0.1 * rng.standard_normal(2400)
-
-        x_rap = np.arange(2500, dtype=np.float64)
-        x_rap[-1] += 3000.0
-        y_rap = np.sin(0.2 * np.arange(2500)) + 0.1 * rng.standard_normal(2500)
-
-        # 2. Menos de FLUCT_MIN_ESCALAS (N=20 -> M=10 -> <12 escalas -> NaN)
-        y_corta = rng.standard_normal(20)
-        x_corta = np.arange(20, dtype=np.float64)
-
-        # 3. Desviación no finita: (1e200)^2 desborda. Antes de la decisión del
-        #    autor (DECISIONES.md, sección 7) esta serie se convertía en ceros y
-        #    su S-ACF NaN llegaba al centinela J; ahora es una serie inválida.
-        x_mono = np.arange(5, dtype=np.float64)
-        y_mono = np.array([-1e200, 1e200, -1e200, 1e200, -1e200])
-
-        # 4. Wang con N=5 (matriz rango deficiente, residuos nulos -> 0.0)
-        y_w5 = np.array([1.0, -2.0, 3.0, -1.0, 0.5])
-        x_w5 = np.array([0.0, 0.2, 0.4, 0.7, 1.0])
-
-        # 5. OutlierInclude con max(y_norm) < 0.01 -> 0.0 en rama positiva
-        y_out_bajo = np.concatenate([np.full(10500, 1.0), [-10500.0]])
-        x_out_bajo = np.arange(10501, dtype=np.float64)
-
-        # 6. TransitionMatrix sin pares resueltos
-        x_tm = np.array([0.0, 1.0, 2.0, 20.0, 21.0, 22.0])
-        y_tm = np.array([-3.0, -2.0, -1.0, 1.0, 2.0, 3.0])
-
-        # 7. S-ACF sin mínimo local interior (centinela J = 2 en CO_FirstMin_ac_T)
-        y_sin_min = np.array([-1.0, 2.0])
-        x_sin_min = np.array([0.0, 5.0])
-
-        ys = [y_ex, y_rap, y_corta, y_mono, y_w5, y_out_bajo, y_tm, y_sin_min]
-        xs = [x_ex, x_rap, x_corta, x_mono, x_w5, x_out_bajo, x_tm, x_sin_min]
-
+        ys, xs = _series_centinelas()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             rc = tcatch.calcular_features(ys, xs, n_jobs=2)
@@ -71,16 +91,9 @@ class TestRamasYConstantes(unittest.TestCase):
                         1e-9 + 1e-6 * abs(p[i]),
                         f"{nombre} serie {i}: c={c[i]}, p={p[i]}",
                     )
-
-        # Verificación puntual de valores centinela esperados
-        self.assertTrue(np.isnan(rc["SC_FluctAnal_2_dfa_50_1_2_logi_prop_r1_T"][2]))
-        for nombre in tcatch.FEATURES:
-            self.assertTrue(np.isnan(rc[nombre][3]), f"{nombre} serie 3")
-        self.assertEqual(rc["CO_FirstMin_ac_T"][7], 2.0)
         self.assertEqual(rp["CO_FirstMin_ac_T"][7], 2.0)
-        self.assertEqual(rc["PD_PeriodicityWang_th0_01_T"][4], 0.0)
-        self.assertEqual(rc["DN_OutlierInclude_p_001_mdrmd_T"][5], 0.0)
 
+    @requiere_oraculo
     def test_captura_error_en_reporte_c(self):
         # Caso en el que la referencia lanza ValueError en Embed2 (dt_norm ~ 1e-308 -> d=inf -> NaN en ceil)
         x_colapso = np.array([0.0, 1e-308, 1.0, 2.0, 3.0, 4.0, 5.0])
@@ -108,6 +121,7 @@ class TestRamasYConstantes(unittest.TestCase):
             self.assertEqual(matching[0]["tipo"], "ERR_CONVERSION_ENTERO")
             self.assertTrue(len(matching[0]["mensaje"]) > 0)
 
+    @requiere_oraculo
     def test_rama_fluct_perfil_ponderado_recompilado(self):
         """Compila la librería C con FLUCT_PERFIL_PONDERADO=1 y FLUCT_VALOR_CORTO=0.0 y compara."""
         raiz = pathlib.Path(__file__).resolve().parent.parent

@@ -138,22 +138,30 @@ class TestEstresYCancelacion(unittest.TestCase):
         x_plano = np.broadcast_to(x_base, (n_series, largo)).ravel().copy()
         largos = np.full(n_series, largo, dtype=np.int64)
 
+        # Las dos ejecuciones se miden en igualdad de condiciones: cada resultado
+        # (22 x 1.000.000 doubles, ~176 MB) se libera antes de la siguiente. Si
+        # el primero siguiera vivo, el pico de la segunda lo incluiría y la
+        # diferencia dependería de cuándo el asignador devuelve memoria al
+        # sistema (en Python 3.14 la devuelve antes), no de una fuga.
         rss_antes = _rss_mb()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             res = tcatch.calcular_features_plano(
                 y_plano, x_plano, largos=largos, n_jobs=-1
             )
+            self.assertEqual(len(res["DN_HistogramMode_5"]), n_series)
+            moda_1 = res["DN_HistogramMode_5"].copy()
+            del res
             gc.collect()
             rss_mid = _rss_mb()
             res2 = tcatch.calcular_features_plano(
                 y_plano, x_plano, largos=largos, n_jobs=-1
             )
+            np.testing.assert_array_equal(res2["DN_HistogramMode_5"], moda_1)
             del res2
             gc.collect()
             rss_despues = _rss_mb()
 
-        self.assertEqual(len(res["DN_HistogramMode_5"]), n_series)
         # No debe crecer indefinidamente entre ejecuciones repetidas
         self.assertLess(rss_despues - rss_mid, 150.0)
         self.assertGreater(rss_mid, rss_antes * 0.5)
