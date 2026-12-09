@@ -1,6 +1,6 @@
 """Pruebas de ramas, centinelas, captura de errores C y recompilación de constantes."""
 
-import ctypes
+import json
 import pathlib
 import subprocess
 import sys
@@ -12,6 +12,62 @@ import numpy as np
 
 import tcatch
 from tests.utilidades_test import ref, requiere_oraculo
+
+
+# Programa del subproceso de test_rama_fluct_perfil_ponderado_recompilado:
+# carga la librería recompilada con ctypes, evalúa eval_fluct en cada serie y
+# devuelve (código de retorno, DFA, R/S). Solo usa la biblioteca estándar.
+_PROGRAMA_EVAL_FLUCT = r"""
+import ctypes
+import json
+import sys
+
+datos = json.load(sys.stdin)
+lib = ctypes.CDLL(datos["lib"])
+lib.eval_fluct.argtypes = [
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.c_int64,
+    ctypes.POINTER(ctypes.c_double),
+    ctypes.POINTER(ctypes.c_double),
+]
+lib.eval_fluct.restype = ctypes.c_int
+
+salida = []
+for y_hex, x_hex in zip(datos["ys"], datos["xs"]):
+    n = len(y_hex)
+    y = (ctypes.c_double * n)(*[float.fromhex(v) for v in y_hex])
+    x = (ctypes.c_double * n)(*[float.fromhex(v) for v in x_hex])
+    out_d = ctypes.c_double()
+    out_r = ctypes.c_double()
+    rc = lib.eval_fluct(y, x, n, ctypes.byref(out_d), ctypes.byref(out_r))
+    salida.append([rc, out_d.value.hex(), out_r.value.hex()])
+json.dump(salida, sys.stdout)
+"""
+
+
+def _eval_fluct_en_subproceso(lib_path, ys, xs):
+    """Evalúa eval_fluct de lib_path en otro proceso: [(rc, dfa, rs), ...]."""
+    entrada = {
+        "lib": str(lib_path),
+        "ys": [[float(v).hex() for v in y] for y in ys],
+        "xs": [[float(v).hex() for v in x] for x in xs],
+    }
+    proc = subprocess.run(
+        [sys.executable, "-I", "-c", _PROGRAMA_EVAL_FLUCT],
+        input=json.dumps(entrada),
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"El subproceso que carga {lib_path} terminó con código {proc.returncode}:\n"
+            f"{proc.stderr}"
+        )
+    return [
+        (rc, float.fromhex(dfa), float.fromhex(rs))
+        for rc, dfa, rs in json.loads(proc.stdout)
+    ]
 
 
 def _series_centinelas():
@@ -187,16 +243,6 @@ class TestRamasYConstantes(unittest.TestCase):
                     env = dict(os.environ, SDKROOT=str(sdk))
             subprocess.run(cmd, check=True, env=env)
 
-            lib = ctypes.CDLL(str(so_path))
-            lib.eval_fluct.argtypes = [
-                ctypes.POINTER(ctypes.c_double),
-                ctypes.POINTER(ctypes.c_double),
-                ctypes.c_int64,
-                ctypes.POINTER(ctypes.c_double),
-                ctypes.POINTER(ctypes.c_double),
-            ]
-            lib.eval_fluct.restype = ctypes.c_int
-
             rng = np.random.default_rng(321)
             ys = [rng.standard_normal(20), np.cumsum(rng.standard_normal(200))]
             xs = [
@@ -223,21 +269,19 @@ class TestRamasYConstantes(unittest.TestCase):
                 ref.FLUCT_PERFIL_PONDERADO = orig_pond
                 ref.FLUCT_VALOR_CORTO = orig_corto
 
-            for idx, (y, x) in enumerate(zip(ys, xs)):
-                out_d = ctypes.c_double()
-                out_r = ctypes.c_double()
-                rc = lib.eval_fluct(
-                    y.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
-                    x.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
-                    len(y),
-                    ctypes.byref(out_d),
-                    ctypes.byref(out_r),
-                )
+            # La librería se carga en un subproceso: en Windows una DLL cargada
+            # no se puede borrar, y TemporaryDirectory fallaba al limpiar con
+            # PermissionError. Al terminar el subproceso la DLL queda
+            # descargada. Los valores viajan como float.hex (sin pérdida).
+            resultados_c = _eval_fluct_en_subproceso(so_path, ys, xs)
+            self.assertEqual(len(resultados_c), len(ys))
+
+            for idx, (rc, c_dfa, c_rs) in enumerate(resultados_c):
                 self.assertEqual(rc, 0)
                 p_dfa = rp["SC_FluctAnal_2_dfa_50_1_2_logi_prop_r1_T"][idx]
                 p_rs = rp["SC_FluctAnal_2_rsrange_50_1_logi_prop_r1_T"][idx]
-                self.assertLessEqual(abs(out_d.value - p_dfa), 1e-9 + 1e-6 * abs(p_dfa))
-                self.assertLessEqual(abs(out_r.value - p_rs), 1e-9 + 1e-6 * abs(p_rs))
+                self.assertLessEqual(abs(c_dfa - p_dfa), 1e-9 + 1e-6 * abs(p_dfa))
+                self.assertLessEqual(abs(c_rs - p_rs), 1e-9 + 1e-6 * abs(p_rs))
 
 
 if __name__ == "__main__":

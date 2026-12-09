@@ -40,15 +40,14 @@ jobs:
           - os: ubuntu-latest
             cc: gcc
             python-version: "3.15"
+          # macOS: solo la versión mínima y la máxima, para depender menos de
+          # la disponibilidad de runners macOS. Los wheels de macOS
+          # (publicar.yml) prueban todas las versiones, 3.10 incluida.
+          # Mínima 3.11: setup-python no tiene Python 3.10 para arm64, la
+          # arquitectura de macos-latest.
           - os: macos-latest
             cc: clang
             python-version: "3.11"
-          - os: macos-latest
-            cc: clang
-            python-version: "3.12"
-          - os: macos-latest
-            cc: clang
-            python-version: "3.14"
           - os: macos-latest
             cc: clang
             python-version: "3.15"
@@ -69,9 +68,9 @@ jobs:
             python-version: "3.15"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -115,9 +114,9 @@ jobs:
     name: Linux ASan + UBSan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

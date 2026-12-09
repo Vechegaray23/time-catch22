@@ -13,9 +13,9 @@ jobs:
     name: Construir y probar sdist
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -32,7 +32,7 @@ jobs:
           python -m pip install dist/*.tar.gz
           pytest tests -v -m "not slow"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-sdist
           path: dist/*.tar.gz
@@ -50,15 +50,20 @@ jobs:
             archs: "aarch64"
           - os: macos-15
             archs: "x86_64 arm64"
+          # ARM64 se construye y se prueba de forma nativa en windows-11-arm:
+          # en windows-latest (x64) cibuildwheel lo compila de forma cruzada y
+          # no puede probarlo
           - os: windows-latest
-            archs: "AMD64 ARM64"
+            archs: "AMD64"
+          - os: windows-11-arm
+            archs: "ARM64"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Configurar QEMU en Linux si es necesario
         if: runner.os == 'Linux'
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Construir y probar wheels con cibuildwheel
         uses: pypa/cibuildwheel@v4.3.5
@@ -68,7 +73,7 @@ jobs:
           CIBW_ARCHS_WINDOWS: ${{ runner.os == 'Windows' && matrix.archs || '' }}
           CIBW_BUILD_VERBOSITY: "1"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-wheels-${{ matrix.os }}-${{ strategy.job-index }}
           path: wheelhouse/*.whl
@@ -85,7 +90,7 @@ jobs:
       id-token: write
 
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: dist-*
           merge-multiple: true
@@ -109,7 +114,7 @@ jobs:
       id-token: write
 
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: dist-*
           merge-multiple: true

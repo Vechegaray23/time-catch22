@@ -85,8 +85,17 @@ class TestCasosAutor(unittest.TestCase):
             self.assertLessEqual(abs(c - p), 1e-9 + 1e-6 * abs(p), msg)
 
     def test_sha256_referencia(self):
-        # Lee el archivo sin importarlo: corre también sin astropy
-        sha = hashlib.sha256(RUTA_REFERENCIA.read_bytes()).hexdigest()
+        # Lee el archivo sin importarlo: corre también sin astropy.
+        # El hash autorizado es el del archivo con saltos LF. Un checkout con
+        # CRLF (git en Windows con core.autocrlf=true, si se ignora
+        # .gitattributes) cambia solo los saltos de línea, así que se vuelven a
+        # LF antes de calcular el hash. La versión autorizada no contiene ningún
+        # byte CR: un CR que quede después de esa conversión es un cambio de
+        # contenido y la prueba falla.
+        contenido = RUTA_REFERENCIA.read_bytes().replace(b"\r\n", b"\n")
+        self.assertNotIn(b"\r", contenido,
+                         "tests/referencia/tcatch.py tiene un CR que no es parte de un salto CRLF")
+        sha = hashlib.sha256(contenido).hexdigest()
         self.assertEqual(sha, SHA256_REFERENCIA,
                          "tests/referencia/tcatch.py cambió respecto de la versión autorizada")
 

@@ -34,5 +34,13 @@
 - `tests/corpus.py`: el `NaT` de la serie `datetime64[ns]` se crea con unidad explícita (`numpy 2.5` depreca `NaT` de unidad genérica). No cambia el corpus.
 - `test_estres_un_millon_de_series_cortas` mide la memoria pico de dos ejecuciones en igualdad de condiciones, liberando cada resultado antes de la siguiente; el umbral de 150 MB no cambia. Antes, el primer resultado (~176 MB) seguía vivo y la prueba fallaba en Python 3.14 sin que hubiera una fuga.
 
+### Correcciones del primer CI (Windows y workflows)
+- `.gitattributes` fuerza LF en el checkout para las fuentes C y Python y para `tests/referencia/tcatch.py`. En Windows, la conversión a CRLF cambiaba el SHA-256 de la referencia y `test_sha256_referencia` fallaba. La prueba ahora convierte CRLF a LF antes de calcular el hash y rechaza cualquier CR suelto.
+- MSVC: los headers de CPython se tratan como externos (`/external:I` con `/external:W0`). La advertencia C4115 de `cpython/pytime.h` (Python 3.10) hacía fallar la compilación estricta con `/WX`. El código propio sigue con `/W4` y `/WX`.
+- `test_rama_fluct_perfil_ponderado_recompilado` carga la librería recompilada en un subproceso. En Windows la DLL seguía cargada y la limpieza del directorio temporal fallaba con `PermissionError`. La verificación no cambia.
+- Wheels Windows `ARM64`: se construyen y se prueban de forma nativa en `windows-11-arm` (antes, compilación cruzada sin pruebas en `windows-latest`). Las pruebas usan `numpy 2.3.5`/`2.5.5` sin `astropy`, que no tiene wheel `win_arm64` (las pruebas contra el oráculo se saltan). `cp310-win_arm64` se construye pero no se prueba: no hay wheels `win_arm64` de `numpy` ni `pandas` para 3.10.
+- `ci.yml`: en macOS solo quedan Python 3.11 (la mínima con build `arm64` en `setup-python`) y 3.15. Los wheels de macOS prueban todas las versiones.
+- Acciones con Node.js 24: `actions/checkout@v7`, `actions/setup-python@v7`, `actions/upload-artifact@v7`, `actions/download-artifact@v8` y `docker/setup-qemu-action@v4`. `pypa/cibuildwheel@v4.3.5` y `pypa/gh-action-pypi-publish@release/v1` son acciones compuestas y ya usan `setup-python` con Node.js 24.
+
 ### Metadatos
 - Autor: Vicente Echegaray <vicente.ignacio.e@icloud.com>. Repositorio: `https://github.com/vechegaray23/time-catch22`.

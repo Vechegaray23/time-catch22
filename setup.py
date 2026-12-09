@@ -5,6 +5,7 @@ import pathlib
 import re
 import shlex
 import sys
+import sysconfig
 
 try:
     import packaging.licenses  # noqa: F401
@@ -66,7 +67,34 @@ class BuildExtEstricta(build_ext):
     Aritmética: GCC/Clang usan -fno-fast-math -ffp-contract=off. MSVC usa
     /fp:precise sin /fp:contract, que no contrae a FMA desde Visual Studio
     2022; tcatch_interno.h agrega además #pragma fp_contract(off).
+
+    MSVC: los headers de CPython se marcan como externos (/external:I) con
+    nivel /external:W0. Algunos headers de CPython generan advertencias con
+    /W4 (por ejemplo C4115 en cpython/pytime.h de Python 3.10), que /WX
+    convertiría en errores aunque no sean del código propio. El código de
+    tcatch sigue compilándose con /W4 (y /WX en modo estricto).
     """
+
+    def _includes_python(self):
+        """Directorios de headers de CPython (los que build_ext agrega con /I)."""
+        propios = {
+            os.path.normcase(os.path.abspath(d))
+            for ext in self.extensions
+            for d in ext.include_dirs
+        }
+        candidatos = list(self.include_dirs or [])
+        for clave in ("include", "platinclude"):
+            ruta = sysconfig.get_path(clave)
+            if ruta:
+                candidatos.append(ruta)
+        resultado, vistos = [], set()
+        for d in candidatos:
+            clave = os.path.normcase(os.path.abspath(d))
+            if clave in propios or clave in vistos:
+                continue
+            vistos.add(clave)
+            resultado.append(d)
+        return resultado
 
     def build_extensions(self):
         tipo = self.compiler.compiler_type
@@ -79,6 +107,10 @@ class BuildExtEstricta(build_ext):
                 banderas = ["/O2", "/W4", "/fp:precise", "/std:c11"]
                 if estricto:
                     banderas.append("/WX")
+                # Headers de CPython como externos, sin advertencias: ver docstring
+                banderas.append("/external:W0")
+                for d in self._includes_python():
+                    banderas += ["/external:I", d]
                 ext.extra_compile_args = banderas + extra_env
                 ext.libraries = []
             else:

@@ -1,0 +1,11 @@
+# Saltos de línea LF en el repositorio y en todo checkout, también en Windows
+# con core.autocrlf=true. tests/test_casos_autor.py verifica el SHA-256 de
+# tests/referencia/tcatch.py, y la conversión a CRLF cambiaba ese hash.
+* text=auto eol=lf
+
+# Fuentes C y Python: siempre texto con LF, sin depender de la detección
+# automática de git.
+*.c text eol=lf
+*.h text eol=lf
+*.py text eol=lf
+tests/referencia/tcatch.py text eol=lf

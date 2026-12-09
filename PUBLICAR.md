@@ -56,7 +56,7 @@ Los nombres deben coincidir exactamente con los registrados en PyPI y TestPyPI.
 Cada `git push` ejecuta:
 
 - `CI` (`.github/workflows/ci.yml`): compila con `TCATCH_ESTRICTO=1` (`-Wpedantic -Werror` en GCC/Clang, `/WX` en MSVC) y corre las pruebas en Linux (GCC y Clang), macOS (Clang) y Windows (MSVC), más el job de sanitizers (ASan + UBSan).
-- `Construir wheels y publicar en PyPI` (`.github/workflows/publicar.yml`): construye el `sdist` con las banderas por defecto (sin `-Werror`), lo instala y prueba, y construye los wheels con `cibuildwheel`.
+- `Construir wheels y publicar en PyPI` (`.github/workflows/publicar.yml`): construye el `sdist` con las banderas por defecto (sin `-Werror`), lo instala y prueba, y construye y prueba los wheels con `cibuildwheel` (Windows `AMD64` en `windows-latest` y `ARM64` de forma nativa en `windows-11-arm`).
 
 Confirma que todo esté en verde en la pestaña **Actions** antes de publicar.
 
