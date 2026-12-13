@@ -93,6 +93,7 @@ const char *tc_codigo_error_mensaje(int codigo) {
 void tc_ws_init(tc_workspace *ws) {
     memset(ws, 0, sizeof(*ws));
     ws->primer_cero_cache = -1.0;
+    ws->irregularidad_cache = -1.0;
 }
 
 void tc_ws_reset_serie(tc_workspace *ws) {
@@ -102,6 +103,7 @@ void tc_ws_reset_serie(tc_workspace *ws) {
     ws->sum_y2 = 0.0;
     ws->sacf_calc = 0;
     ws->primer_cero_cache = -1.0;
+    ws->irregularidad_cache = -1.0;
     ws->fluct_calculado = 0;
     ws->fluct_valido = 0;
     ws->fluct_n_taus = 0;
@@ -130,6 +132,7 @@ void tc_ws_compactar(tc_workspace *ws) {
     tc_buf_compactar(&ws->y_buf, sizeof(double));
     tc_buf_compactar(&ws->x_buf, sizeof(double));
     tc_buf_compactar(&ws->sacf_rho, sizeof(double));
+    tc_buf_compactar(&ws->sacf_wbar, sizeof(double));
     tc_buf_compactar(&ws->sacf2_rho, sizeof(double));
     tc_buf_compactar(&ws->ls_Sw, sizeof(double));
     tc_buf_compactar(&ws->tmp_d1, sizeof(double));
@@ -148,6 +151,7 @@ void tc_ws_liberar(tc_workspace *ws) {
     tc_buf_liberar(&ws->y_buf);
     tc_buf_liberar(&ws->x_buf);
     tc_buf_liberar(&ws->sacf_rho);
+    tc_buf_liberar(&ws->sacf_wbar);
     tc_buf_liberar(&ws->sacf2_rho);
     tc_buf_liberar(&ws->ls_Sw);
     tc_buf_liberar(&ws->tmp_d1);

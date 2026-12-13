@@ -238,3 +238,22 @@ En series agrupadas en ráfagas muy densas con huecos amplios entre ellas, `dt_r
 5. **NumPy 1.21 a 1.25**: el mínimo declarado es `numpy>=1.21`, pero la versión 1.x más antigua probada es `numpy 1.26.4`. Ninguna tiene wheels para Python 3.12. NumPy 1.21 y 1.22 solo los tienen hasta Python 3.10, y 1.23 a 1.25 hasta 3.11. Por eso `numpy 1.21` solo se puede probar en 3.10, donde no corre el oráculo; con 1.21 a 1.23 tampoco correría, porque `astropy 7.2.0` exige `numpy>=1.24`. Las opciones son subir el mínimo a `numpy>=1.26` o agregar un entorno de CI con Python 3.10 y `numpy 1.21`. Decisión pendiente del autor.
 6. **Publicación real en PyPI y TestPyPI**: requiere los pasos manuales (2FA, publicadores pendientes, environments de GitHub) descritos en `PUBLICAR.md`.
 7. **SDK de macOS local**: en esta máquina el SDK `MacOSX27.0` de las Command Line Tools no enlaza (`libSystem.B.tbd: unknown architecture`); las compilaciones locales usaron `SDKROOT=.../MacOSX26.5.sdk`. Es un problema del entorno, no del proyecto.
+
+---
+
+## 10. Versión 0.2.0: corrección de la S-ACF
+
+Cambios autorizados por el autor en la referencia y en C:
+
+1. **S-ACF dividida por el peso medio.** Con pesos que dependen solo de los tiempos y un vecino cercano al lag buscado, `E[rho_j] ≈ (n_j / (N - 1)) * w̄_j * rho(k_j)`. El factor `w̄_j` depende solo de la cadencia; al dividir por él, la esperanza es la del estimador de catch22 con muestreo regular, `(n_j / (N - 1)) * rho(k_j)`. Es la normalización de los estimadores establecidos para muestreo irregular (función de correlación discreta de Edelson y Krolik, 1988; kernel gaussiano de Rehfeld et al., 2011). Se aplica dentro de la S-ACF, así que la usan todos los features. Los que solo usan el primer cero no cambian.
+2. **Prominencia mínima** `SACF_PROMINENCIA * I` en FirstMin, fmmi (sobre `|rho|`, lags 1 a `j_max`) y Wang (sobre la subida desde el valle, escalada por `N_ss / N`). La división por `w̄_j` aumenta el ruido de la curva en un factor cercano a `1 / w̄_j`, lo que produce mínimos espurios; el umbral crece con la irregularidad y vale 0 con muestreo regular. La prominencia es la topográfica (la de `scipy.signal.peak_prominences`); se decide sin calcular la curva completa: a ambos lados debe aparecer un valor `>= r_j + umbral` antes de uno `< r_j`. Si el lado derecho llega al final del prefijo calculado sin decidir, se calculan más lags. El resultado es el mismo que con la curva completa.
+3. **Centinela `N`** en f1ecac, FirstMin, fmmi y Wang.
+4. **Wang devuelve el lag del pico**, como catch22 (antes, el lag menos 1).
+
+`SACF_PROMINENCIA = 0.25` se eligió en una simulación sin datos reales (cinco familias de cadencia irregular y tres procesos de ACF conocida), maximizando la concordancia con catch22 aplicado a la misma señal con muestreo regular; el valor fue el mismo al dejar fuera cada familia de cadencia.
+
+Verificación:
+- Equivalencia C-referencia en las 2.031 series del corpus y en `tests/test_sacf_corregida.py` (cadencias en ráfagas, uniformes y de Pareto, con `J` de hasta ~10^5): 100 % dentro de la tolerancia del corpus.
+- Con muestreo regular, FirstMin y fmmi son idénticos a la versión 0.1.0, Wang es el de 0.1.0 más 1 (el valor de catch22) y f1ecac difiere en a lo más ~10^-11 (redondeo de `w̄_j = 1`).
+- Los resultados en C coinciden con el prototipo en Python con el que se evaluó la corrección.
+

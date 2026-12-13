@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* Única fuente de verdad de la versión del paquete */
-#define TCATCH_VERSION "0.1.0"
+#define TCATCH_VERSION "0.2.0"
 
 /* Cantidad fija de features implementados */
 #define TCATCH_NUM_FEATURES 22
@@ -62,6 +62,18 @@
 
 #ifndef FLUCT_PERFIL_PONDERADO
 #define FLUCT_PERFIL_PONDERADO 0
+#endif
+
+/* Extremos de la S-ACF (FirstMin, fmmi y PeriodicityWang): un mínimo o un pico
+ * cuenta solo si su prominencia es al menos SACF_PROMINENCIA * I, con I la
+ * irregularidad de la serie (mediana de 1 - w̄_j en los lags
+ * 1 .. SACF_LAGS_IRREGULARIDAD). Con muestreo regular I = 0. */
+#ifndef SACF_PROMINENCIA
+#define SACF_PROMINENCIA 0.25
+#endif
+
+#ifndef SACF_LAGS_IRREGULARIDAD
+#define SACF_LAGS_IRREGULARIDAD 40
 #endif
 
 /* Umbral de costo N * nfft para elegir Lomb-Scargle exacto frente a rápido */

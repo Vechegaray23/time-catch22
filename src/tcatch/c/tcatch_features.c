@@ -1,5 +1,46 @@
 #include "tcatch_interno.h"
 
+/* ---------- Extremos de la S-ACF (versión 0.2.0; ver la referencia) ---------- */
+
+/* Centinela N: los features de la S-ACF no pasan de N (NaN queda NaN). */
+static double acotar_en_n(double valor, int64_t n) {
+    return (valor > (double)n) ? (double)n : valor;
+}
+
+/* ¿El mínimo local r[j] tiene prominencia >= umbral? Prominencia topográfica
+ * (la de scipy.signal.peak_prominences sobre -r): a ambos lados de j debe
+ * aparecer un valor >= r[j] + umbral antes de un valor < r[j]. El lado
+ * izquierdo recorre r[inicio .. j - 1]. Devuelve 1 (sí), 0 (no) o -1 si el lado
+ * derecho llegó al final de r sin decidir y todavía faltan lags (completo = 0).
+ * Misma lógica que _decidir_minimo en la referencia. */
+static int decidir_minimo(const double *r, int64_t len, int64_t j, double umbral,
+                          int completo, int64_t inicio) {
+    double v = r[j];
+    double alto = v + umbral;
+    int izquierda = 0;
+    for (int64_t i = j - 1; i >= inicio; --i) {
+        if (r[i] >= alto) {
+            izquierda = 1;
+            break;
+        }
+        if (r[i] < v) {
+            break;
+        }
+    }
+    if (!izquierda) {
+        return 0;
+    }
+    for (int64_t i = j + 1; i < len; ++i) {
+        if (r[i] >= alto) {
+            return 1;
+        }
+        if (r[i] < v) {
+            return 0;
+        }
+    }
+    return completo ? 0 : -1;
+}
+
 /* 1. SB_BinaryStats_mean_longstretch1_T */
 static double feat_mean_longstretch1(tc_workspace *ws) {
     int64_t n = ws->n;
@@ -229,12 +270,12 @@ static double feat_f1ecac(tc_workspace *ws, int *err) {
         const double *rho = (const double *)ws->sacf_rho.ptr;
         for (int64_t k = revisado; k < lim - 1; ++k) {
             if (rho[k + 1] < theta) {
-                return (double)k + (theta - rho[k]) / (rho[k + 1] - rho[k]);
+                return acotar_en_n((double)k + (theta - rho[k]) / (rho[k + 1] - rho[k]), ws->n);
             }
         }
         revisado = lim - 1;
         if (lim >= J) {
-            return (double)J;
+            return acotar_en_n((double)J, ws->n);
         }
         largo = (largo > INT64_MAX / 2) ? J : (largo * 2);
     }
@@ -246,6 +287,11 @@ static double feat_firstmin_ac(tc_workspace *ws, int *err) {
     int64_t largo = 64;
     int64_t revisado = 1;
 
+    double umbral = SACF_PROMINENCIA * tc_irregularidad(ws, err);
+    if (*err != TC_ERR_OK) {
+        return NAN;
+    }
+
     for (;;) {
         int64_t lim = (largo < J) ? largo : J;
         int rc = tc_sacf_primaria_hasta(ws, lim);
@@ -254,16 +300,24 @@ static double feat_firstmin_ac(tc_workspace *ws, int *err) {
             return NAN;
         }
         const double *rho = (const double *)ws->sacf_rho.ptr;
-        for (int64_t j = revisado; j < lim - 1; ++j) {
+        int completo = (lim >= J);
+        int64_t j = revisado;
+        for (; j < lim - 1; ++j) {
             if (rho[j] < rho[j - 1] && rho[j] < rho[j + 1]) {
-                return (double)j;
+                int decision = decidir_minimo(rho, lim, j, umbral, completo, 0);
+                if (decision > 0) {
+                    return acotar_en_n((double)j, ws->n);
+                }
+                if (decision < 0) {
+                    break; /* hacen falta más lags para decidir este mínimo */
+                }
             }
         }
-        if (lim - 1 > revisado) {
-            revisado = lim - 1;
+        if (j > revisado) {
+            revisado = j;
         }
-        if (lim >= J) {
-            return (double)J;
+        if (completo) {
+            return acotar_en_n((double)J, ws->n);
         }
         largo = (largo > INT64_MAX / 2) ? J : (largo * 2);
     }
@@ -275,6 +329,11 @@ static double feat_fmmi(tc_workspace *ws, int *err) {
     int64_t j_max = (J + 1) / 2;
     if (j_max > 40) j_max = 40;
 
+    double umbral = SACF_PROMINENCIA * tc_irregularidad(ws, err);
+    if (*err != TC_ERR_OK) {
+        return NAN;
+    }
+
     int64_t lim = j_max + 1;
     if (lim > J) lim = J;
     int rc = tc_sacf_primaria_hasta(ws, lim);
@@ -284,16 +343,24 @@ static double feat_fmmi(tc_workspace *ws, int *err) {
     }
     const double *rho = (const double *)ws->sacf_rho.ptr;
 
+    /* |rho| en los lags 0 .. lim - 1 (lim <= 41): la prominencia se mide en |rho| */
+    double abs_rho[41];
+    for (int64_t j = 0; j < lim; ++j) {
+        abs_rho[j] = fabs(rho[j]);
+    }
+
     /* j = 2 .. lim - 2: r2[j] < r2[j-1] && r2[j] < r2[j+1] */
     for (int64_t j = 2; j < lim - 1; ++j) {
         double r_prev = rho[j - 1] * rho[j - 1];
         double r_curr = rho[j] * rho[j];
         double r_next = rho[j + 1] * rho[j + 1];
         if (r_curr < r_prev && r_curr < r_next) {
-            return (double)j;
+            if (decidir_minimo(abs_rho, lim, j, umbral, 1, 1) > 0) {
+                return acotar_en_n((double)j, ws->n);
+            }
         }
     }
-    return (double)j_max;
+    return acotar_en_n((double)j_max, ws->n);
 }
 
 /* 12. CO_HistogramAMI_even_2_5_T */
@@ -380,6 +447,11 @@ static double feat_periodicity_wang(tc_workspace *ws, int *err) {
     double dt_ref = ws->dt_ref;
     int64_t J = ws->J;
 
+    double umbral = SACF_PROMINENCIA * tc_irregularidad(ws, err);
+    if (*err != TC_ERR_OK) {
+        return NAN;
+    }
+
     double *u = (double *)tc_asegurar_buf(&ws->tmp_d1, n, sizeof(double));
     if (u == NULL) {
         *err = TC_ERR_MEMORIA;
@@ -415,6 +487,10 @@ static double feat_periodicity_wang(tc_workspace *ws, int *err) {
     }
 
     double tol = 1e-6 * dt_ref;
+    double subida_minima = umbral * sum_u2 / (double)n;
+    if (subida_minima < 0.01) {
+        subida_minima = 0.01;
+    }
     int64_t calc = 0;
     int64_t largo = 64;
     double ultimo_valle_val = 0.0;
@@ -426,7 +502,8 @@ static double feat_periodicity_wang(tc_workspace *ws, int *err) {
 
     for (;;) {
         int64_t lim = (largo < limite) ? largo : limite;
-        rc = tc_sacf_serie_hasta(u, x, n, dt_ref, calc, lim, sum_u2, rho_u + calc, ws->cancel_flag);
+        rc = tc_sacf_serie_hasta(u, x, n, dt_ref, calc, lim, sum_u2, rho_u + calc, NULL,
+                                 ws->cancel_flag);
         if (rc != TC_ERR_OK) {
             *err = rc;
             return NAN;
@@ -449,8 +526,9 @@ static double feat_periodicity_wang(tc_workspace *ws, int *err) {
                 ultimo_valle_val = acf[p];
                 tiene_valle = 1;
             } else if (entra > 0.0 && sale < 0.0) {
-                if (tiene_valle && (acf[p] - ultimo_valle_val >= 0.01) && (acf[p] >= 0.0)) {
-                    return (double)p;
+                if (tiene_valle && (acf[p] - ultimo_valle_val >= subida_minima) && (acf[p] >= 0.0)) {
+                    /* acf[p] es el lag p + 1: se devuelve el lag, como catch22 */
+                    return acotar_en_n((double)(p + 1), n);
                 }
             }
         }
@@ -519,7 +597,8 @@ static double feat_fc_mean1_tauresrat(tc_workspace *ws, int *err) {
             *err = TC_ERR_MEMORIA;
             return NAN;
         }
-        rc = tc_sacf_serie_hasta(e, xe, ne, dt_ref, calc, lim, sum_e2, rho_e + calc, ws->cancel_flag);
+        rc = tc_sacf_serie_hasta(e, xe, ne, dt_ref, calc, lim, sum_e2, rho_e + calc, NULL,
+                                 ws->cancel_flag);
         if (rc != TC_ERR_OK) {
             *err = rc;
             return NAN;

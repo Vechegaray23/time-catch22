@@ -131,10 +131,12 @@ typedef struct {
     int64_t J;
     double sum_y2;
 
-    /* Caché primaria de S-ACF para la serie actual */
+    /* Caché primaria de S-ACF para la serie actual (rho corregida y peso medio w̄) */
     tc_buf sacf_rho;
+    tc_buf sacf_wbar;
     int64_t sacf_calc;
     double primer_cero_cache; /* < 0 si aún no calculado */
+    double irregularidad_cache; /* < 0 si aún no calculada */
 
     /* Caché secundaria de S-ACF (p.ej. residuos de Wang o tauresrat) */
     tc_buf sacf2_rho;
@@ -209,7 +211,8 @@ int tc_sacf_primaria_hasta(tc_workspace *ws, int64_t j_fin);
 double tc_sacf_primaria_primer_cero(tc_workspace *ws, int *err);
 int tc_sacf_serie_hasta(const double *y, const double *x, int64_t n, double dt_ref,
                         int64_t j_ini, int64_t j_fin, double sum_y2, double *out_rho,
-                        const volatile int *cancel_flag);
+                        double *out_wbar, const volatile int *cancel_flag);
+double tc_irregularidad(tc_workspace *ws, int *err);
 int64_t tc_pares_lag(const double *x, int64_t n, double k, double dt_ref,
                      int64_t *out_nu, double *out_w);
 int tc_residuos_ventana(tc_workspace *ws, double n_espaciados,

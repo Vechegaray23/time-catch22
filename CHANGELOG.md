@@ -1,5 +1,18 @@
 # Historial de cambios
 
+## [0.2.0] - 2026-12-13
+
+### Cambiado (en la referencia `tests/referencia/tcatch.py` y en C)
+- **S-ACF dividida por el peso medio**: cada lag `j` se divide por `w̄_j`, el promedio de los pesos `w = 1 / (1 + d / dt_ref)` de sus pares válidos. Sin la corrección, el valor esperado de la S-ACF es `w̄_j * rho(k_j)`, con un factor que depende solo de la cadencia. Con muestreo regular `w̄_j = 1` y no cambia nada. Dividir por `w̄_j > 0` no cambia el signo, así que el primer cero (`tauresrat`, `Embed2`, `TransitionMatrix`) es el mismo.
+- **Prominencia mínima en los extremos de la S-ACF** (`CO_FirstMin_ac_T`, `IN_AutoMutualInfoStats_40_gaussian_fmmi_T` y `PD_PeriodicityWang_th0_01_T`): un mínimo (o el pico de Wang sobre su valle) cuenta solo si su prominencia es al menos `SACF_PROMINENCIA * I`, con `I` la mediana de `1 - w̄_j` en los lags 1 a `SACF_LAGS_IRREGULARIDAD`. En Wang, el umbral sobre la autocovarianza es `max(0.01, SACF_PROMINENCIA * I * N_ss / N)`. Con muestreo regular `I = 0` y la regla es la de catch22.
+- **Centinela `N`**: `CO_f1ecac_T`, `CO_FirstMin_ac_T`, `IN_AutoMutualInfoStats_40_gaussian_fmmi_T` y `PD_PeriodicityWang_th0_01_T` se acotan en `N` (antes, el centinela de los dos primeros era `J`, que con cadencias en ráfagas puede ser cientos de veces `N`).
+- **`PD_PeriodicityWang_th0_01_T` devuelve el lag del pico**, como catch22. Antes devolvía el lag menos 1 (con un seno de período 20 muestreado de forma regular, catch22 da 20 y `tcatch` 0.1.0 daba 19).
+
+### Agregado
+- Constantes exportadas `SACF_PROMINENCIA` (`0.25`) y `SACF_LAGS_IRREGULARIDAD` (`40`).
+- `tests/test_sacf_corregida.py`: corrección de la S-ACF, decisión de mínimos por prominencia, acotamiento en `N`, valores de catch22 con un seno regular y equivalencia C-referencia en cadencias muy irregulares.
+- SHA-256 de la referencia actualizado en `tests/test_casos_autor.py` (DECISIONES.md, sección 10).
+
 ## [0.1.0] - 2026-12-09
 
 ### Agregado

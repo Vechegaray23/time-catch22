@@ -51,6 +51,8 @@ resultados = tcatch.calcular_features_plano(
 
 Los features marcados con **Grilla** dependen de la grilla de *lags* `k_j = j * dt_ref` y quedan en `NaN` cuando `J / N > JN_MAXIMO` (`1000`).
 
+Desde la versión 0.2.0, la S-ACF divide cada lag por el peso medio `w̄_j` de sus pares, para que su valor esperado no dependa de la cadencia de observación (con muestreo regular `w̄_j = 1` y no cambia nada). Los mínimos y picos que buscan los features 10, 11 y 13 deben tener una prominencia de al menos `SACF_PROMINENCIA * I` (`0.25 * I`), donde `I` es la irregularidad de la serie: la mediana de `1 - w̄_j` en los lags 1 a `SACF_LAGS_IRREGULARIDAD` (`40`). Con muestreo regular `I = 0` y la regla es la de catch22. Los features 9, 10, 11 y 13 se acotan en `N`.
+
 | # | Nombre | Grilla | Descripción |
 | --- | --- | --- | --- |
 | 1 | `SB_BinaryStats_mean_longstretch1_T` | No | Duración máxima en tiempo de una racha sobre la media. |
@@ -61,11 +63,11 @@ Los features marcados con **Grilla** dependen de la grilla de *lags* `k_j = j * 
 | 6 | `DN_HistogramMode_10` | No | Centro del bin modal de un histograma de 10 bins sobre `y` normalizada. |
 | 7 | `CO_trev_1_num_T` | No | Media cúbica de las tasas locales de cambio entre pares consecutivos. |
 | 8 | `SB_MotifThree_quantile_hh_T` | No | Entropía de Shannon ponderada de transiciones entre 3 símbolos por cuantiles. |
-| 9 | `CO_f1ecac_T` | Sí | Primer lag (interpolado) donde la S-ACF cae bajo `1/e`. |
-| 10 | `CO_FirstMin_ac_T` | Sí | Primer mínimo local interior de la S-ACF. |
-| 11 | `IN_AutoMutualInfoStats_40_gaussian_fmmi_T` | Sí | Primer mínimo local de la información mutua gaussiana hasta lag 40. |
+| 9 | `CO_f1ecac_T` | Sí | Primer lag (interpolado) donde la S-ACF cae bajo `1/e` (a lo más `N`). |
+| 10 | `CO_FirstMin_ac_T` | Sí | Primer mínimo local interior de la S-ACF con prominencia `>= 0.25 * I` (a lo más `N`). |
+| 11 | `IN_AutoMutualInfoStats_40_gaussian_fmmi_T` | Sí | Primer mínimo local de la información mutua gaussiana hasta lag 40, con prominencia `>= 0.25 * I` en `|rho|`. |
 | 12 | `CO_HistogramAMI_even_2_5_T` | Sí | Información mutua ponderada con retardo `2 * dt_ref` en 5 bins. |
-| 13 | `PD_PeriodicityWang_th0_01_T` | Sí | Período dominante por picos de autocovarianza tras spline cúbico (Wang). |
+| 13 | `PD_PeriodicityWang_th0_01_T` | Sí | Período dominante (en lags, como catch22) por picos de autocovarianza tras spline cúbico (Wang); el pico supera a su valle en `max(0.01, 0.25 * I * varianza de los residuos)`. |
 | 14 | `FC_LocalSimple_mean1_tauresrat_T` | Sí | Cociente del primer cero de la S-ACF de residuos (`W = dt_ref`) vs original. |
 | 15 | `CO_Embed2_Dist_tau_d_expfit_meandiff_T` | Sí | Ajuste exponencial del histograma de distancias en embedding 2-D de tasas. |
 | 16 | `DN_OutlierInclude_p_001_mdrmd_T` | No | Mediana reescalada de la ubicación temporal de extremos positivos. |

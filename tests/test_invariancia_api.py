@@ -168,7 +168,7 @@ class TestInvarianciaYApi(unittest.TestCase):
         self.assertIsInstance(tcatch.FEATURES_GRILLA, frozenset)
         self.assertEqual(len(tcatch.FEATURES_GRILLA), 10)
         self.assertFalse(hasattr(tcatch, "registrar_feature"))
-        self.assertEqual(tcatch.__version__, "0.1.0")
+        self.assertEqual(tcatch.__version__, "0.2.0")
 
         for attr in ("FEATURES", "FEATURES_GRILLA", "MIN_OBSERVACIONES", "TOL_DUPLICADOS", "LS_MAX_EXACTO"):
             with self.assertRaises(AttributeError):

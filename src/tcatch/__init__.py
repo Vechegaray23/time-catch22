@@ -19,6 +19,8 @@ from ._api import (
     JN_MAXIMO,
     LS_MAX_EXACTO,
     MIN_OBSERVACIONES,
+    SACF_LAGS_IRREGULARIDAD,
+    SACF_PROMINENCIA,
     TOL_DUPLICADOS,
     __version__,
     calcular_features,
@@ -43,6 +45,8 @@ __all__ = [
     "FLUCT_VALOR_CORTO",
     "FLUCT_PERFIL_PONDERADO",
     "LS_MAX_EXACTO",
+    "SACF_PROMINENCIA",
+    "SACF_LAGS_IRREGULARIDAD",
     "calcular_features",
     "calcular_features_plano",
 ]
@@ -66,6 +70,8 @@ _SOLO_LECTURA = frozenset(
         "FLUCT_VALOR_CORTO",
         "FLUCT_PERFIL_PONDERADO",
         "LS_MAX_EXACTO",
+        "SACF_PROMINENCIA",
+        "SACF_LAGS_IRREGULARIDAD",
     }
 )
 

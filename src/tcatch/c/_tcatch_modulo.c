@@ -815,7 +815,7 @@ static PyObject *py_obtener_constantes(PyObject *self, PyObject *args) {
     PyObject *d = Py_BuildValue(
         "{s:s, s:O, s:O, "
         "s:i, s:d, s:i, s:i, "
-        "s:i, s:i, s:i, s:i, s:d, s:i, s:i, s:d, s:O, s:L}",
+        "s:i, s:i, s:i, s:i, s:d, s:i, s:i, s:d, s:O, s:L, s:d, s:i}",
         "__version__", TCATCH_VERSION,
         "FEATURES", nombres,
         "FEATURES_GRILLA", grilla_frozen,
@@ -832,7 +832,9 @@ static PyObject *py_obtener_constantes(PyObject *self, PyObject *args) {
         "FLUCT_MIN_ESCALAS", (int)FLUCT_MIN_ESCALAS,
         "FLUCT_VALOR_CORTO", (double)FLUCT_VALOR_CORTO,
         "FLUCT_PERFIL_PONDERADO", FLUCT_PERFIL_PONDERADO ? Py_True : Py_False,
-        "LS_MAX_EXACTO", (long long)LS_MAX_EXACTO);
+        "LS_MAX_EXACTO", (long long)LS_MAX_EXACTO,
+        "SACF_PROMINENCIA", (double)SACF_PROMINENCIA,
+        "SACF_LAGS_IRREGULARIDAD", (int)SACF_LAGS_IRREGULARIDAD);
 
     Py_DECREF(nombres);
     Py_DECREF(grilla_frozen);

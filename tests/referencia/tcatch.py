@@ -43,6 +43,14 @@ TOL_DUPLICADOS = 1e-3
 JN_AVISO = 10      # sobre este valor se advierte
 JN_MAXIMO = 1000   # sobre este valor los features de grilla devuelven NaN
 
+# Extremos de la S-ACF (CO_FirstMin_ac_T, IN_AutoMutualInfoStats_40_gaussian_fmmi_T
+# y PD_PeriodicityWang_th0_01_T): un mínimo o un pico cuenta solo si su
+# prominencia es al menos SACF_PROMINENCIA * I, con I la irregularidad de la
+# serie: la mediana de 1 - w̄_j en los lags 1 .. SACF_LAGS_IRREGULARIDAD.
+# Con muestreo regular I = 0 y la regla es la de catch22.
+SACF_PROMINENCIA = 0.25
+SACF_LAGS_IRREGULARIDAD = 40
+
 
 class _SerieInvalida(Exception):
     """La serie no puede procesarse; el mensaje es el motivo."""
@@ -377,6 +385,15 @@ def _sacf_lags(y, x, j_ini, j_fin, dt_ref=None):
 
     Selección: observación más cercana a t_i + k_j (empate -> la de la derecha).
     Peso:      W(dt) = 1 / (1 + dt / dt_ref).
+
+    Corrección por el peso medio (versión 0.2.0): cada lag se divide por
+    w̄_j = (suma de los pesos) / (cantidad de pares válidos). Sin ella, el valor
+    esperado de rho_j es w̄_j * rho(k_j): queda multiplicado por un factor que
+    depende solo de la cadencia. Con muestreo regular w̄_j = 1 y no cambia nada.
+    Dividir por w̄_j > 0 no cambia el signo, así que el primer cero (Embed2,
+    tauresrat) es el mismo.
+
+    Devuelve (rho corregida, w̄) para esos lags.
     """
     if dt_ref is None:
         dt_ref = np.median(np.diff(x))
@@ -397,7 +414,11 @@ def _sacf_lags(y, x, j_ini, j_fin, dt_ref=None):
 
     # y tiene media 0, así que y_i - media = y_i
     productos = y[None, :] * y[sel] * w * dentro
-    return productos.sum(axis=1) / np.sum(y * y)
+    rho = productos.sum(axis=1) / np.sum(y * y)
+
+    # Peso medio de los pares válidos de cada lag (todo lag j < J tiene al menos uno)
+    w_bar = (w * dentro).sum(axis=1) / dentro.sum(axis=1)
+    return rho / w_bar, w_bar
 
 
 def _n_lags_sacf(x, dt_ref=None):
@@ -451,9 +472,14 @@ _MAX_ELEMENTOS_BLOQUE = 2_000_000
 
 def _sacf_hasta(y, x, j_fin, dt_ref=None):
     """Devuelve rho[0 : j_fin], calculando solo los lags que falten."""
+    return _sacf_y_peso_hasta(y, x, j_fin, dt_ref)[0]
+
+
+def _sacf_y_peso_hasta(y, x, j_fin, dt_ref=None):
+    """Devuelve (rho[0 : j_fin], w̄[0 : j_fin]), calculando solo los lags que falten."""
     clave = (id(y), id(x), dt_ref)
     if clave not in _cache_sacf:
-        _cache_sacf[clave] = {"y": y, "x": x, "rho": np.empty(0),
+        _cache_sacf[clave] = {"y": y, "x": x, "rho": np.empty(0), "w_bar": np.empty(0),
                               "J": _n_lags_sacf(x, dt_ref)}
     entrada = _cache_sacf[clave]
 
@@ -462,12 +488,66 @@ def _sacf_hasta(y, x, j_fin, dt_ref=None):
 
     # Calcula los lags faltantes en trozos que no excedan el límite de memoria
     paso = max(1, _MAX_ELEMENTOS_BLOQUE // len(x))
-    nuevos = [rho]
+    nuevos, nuevos_w = [rho], [entrada["w_bar"]]
     for j in range(len(rho), j_fin, paso):
-        nuevos.append(_sacf_lags(y, x, j, min(j + paso, j_fin), dt_ref))
+        r, w_bar = _sacf_lags(y, x, j, min(j + paso, j_fin), dt_ref)
+        nuevos.append(r)
+        nuevos_w.append(w_bar)
     entrada["rho"] = np.concatenate(nuevos)
+    entrada["w_bar"] = np.concatenate(nuevos_w)
 
-    return entrada["rho"][:j_fin]
+    return entrada["rho"][:j_fin], entrada["w_bar"][:j_fin]
+
+
+def _irregularidad(y, x):
+    """
+    Irregularidad de la serie: mediana de 1 - w̄_j en los lags
+    1 .. SACF_LAGS_IRREGULARIDAD (los que existan). Es 0 con muestreo regular
+    (los valores menores que 1e-9 son redondeo y se llevan a 0).
+    """
+    w_bar = _sacf_y_peso_hasta(y, x, SACF_LAGS_IRREGULARIDAD + 1)[1][1:]
+    if w_bar.size == 0:
+        return 0.0
+    irregularidad = float(np.median(1 - w_bar))
+    return 0.0 if irregularidad < 1e-9 else irregularidad
+
+
+def _decidir_minimo(r, j, umbral, completo, inicio=0):
+    """
+    ¿El mínimo local r[j] tiene prominencia >= umbral?
+
+    Prominencia topográfica (la de scipy.signal.peak_prominences sobre -r): a
+    cada lado de j se avanza mientras los valores no bajen de r[j], y se toma el
+    máximo alcanzado; la prominencia es el menor de los dos máximos menos r[j].
+    Equivale a pedir que a ambos lados aparezca un valor >= r[j] + umbral antes
+    de un valor < r[j]. Con umbral = 0, todo mínimo local estricto la cumple.
+
+    El lado izquierdo recorre r[inicio .. j - 1]. Si el lado derecho llega al
+    final de r sin decidir, devuelve False cuando r es la curva completa
+    (completo=True) y None si todavía faltan lags.
+    """
+    v = r[j]
+    alto = v + umbral
+    izquierda = False
+    for i in range(j - 1, inicio - 1, -1):
+        if r[i] >= alto:
+            izquierda = True
+            break
+        if r[i] < v:
+            break
+    if not izquierda:
+        return False
+    for i in range(j + 1, len(r)):
+        if r[i] >= alto:
+            return True
+        if r[i] < v:
+            return False
+    return False if completo else None
+
+
+def _acotar_en_n(valor, n):
+    """Centinela N: los features de la S-ACF no pasan de N (NaN queda NaN)."""
+    return float(n) if valor > n else valor
 
 
 def _buscar_en_sacf(y, x, buscar, limite=None, centinela=None, dt_ref=None):
@@ -951,7 +1031,8 @@ def f_motifthree_hh_T(y, x):
 def f_f1ecac_T(y, x):
     """
     Primer lag (en unidades de dt_ref) en que la S-ACF cae bajo 1/e,
-    interpolado linealmente. Si nunca cae, devuelve J.
+    interpolado linealmente. Si nunca cae, devuelve J. El resultado se acota
+    en N.
     """
     # Serie constante: el z-score dejó y en NaN
     if np.isnan(y[0]):
@@ -968,28 +1049,35 @@ def f_f1ecac_T(y, x):
         # Interpolación lineal entre rho[k] y rho[k + 1]
         return k + (theta - rho[k]) / (rho[k + 1] - rho[k])
 
-    return _buscar_en_sacf(y, x, buscar)
+    return _acotar_en_n(_buscar_en_sacf(y, x, buscar), len(y))
 
 
 @registrar_feature("CO_FirstMin_ac_T", usa_grilla=True)
 def f_firstmin_ac_T(y, x):
     """
-    Primer mínimo local de la S-ACF (en unidades de dt_ref).
-    Si no hay mínimo interior, devuelve J.
+    Primer mínimo local de la S-ACF (en unidades de dt_ref) con prominencia
+    >= SACF_PROMINENCIA * irregularidad. Si no hay, devuelve J. El resultado
+    se acota en N.
     """
     # Serie constante: el z-score dejó y en NaN
     if np.isnan(y[0]):
         return np.nan
 
+    J = _n_lags_sacf(x)
+    umbral = SACF_PROMINENCIA * _irregularidad(y, x)
+
     def buscar(rho):
         # j es mínimo local si rho[j] < rho[j - 1] y rho[j] < rho[j + 1]
         es_minimo = (rho[1:-1] < rho[:-2]) & (rho[1:-1] < rho[2:])
-        minimos = np.flatnonzero(es_minimo)
-        if minimos.size == 0:
-            return None
-        return float(minimos[0] + 1)
+        for j in np.flatnonzero(es_minimo) + 1:
+            decision = _decidir_minimo(rho, j, umbral, completo=len(rho) >= J)
+            if decision is None:
+                return None  # hacen falta más lags para decidir este mínimo
+            if decision:
+                return float(j)
+        return None
 
-    return _buscar_en_sacf(y, x, buscar)
+    return _acotar_en_n(_buscar_en_sacf(y, x, buscar), len(y))
 
 
 @registrar_feature("IN_AutoMutualInfoStats_40_gaussian_fmmi_T", usa_grilla=True)
@@ -997,8 +1085,9 @@ def f_fmmi_T(y, x):
     """
     Primer mínimo local (en unidades de dt_ref) de la información mutua
     gaussiana I_j = -1/2 log(1 - rho_j^2), con rho_j la S-ACF, en los lags
-    j = 2 .. j_max - 1, con j_max = min(40, ceil(J / 2)). Si no hay mínimo,
-    devuelve j_max.
+    j = 2 .. j_max - 1, con j_max = min(40, ceil(J / 2)), cuya prominencia en
+    |rho| (lags 1 .. j_max) sea >= SACF_PROMINENCIA * irregularidad. Si no hay,
+    devuelve j_max. El resultado se acota en N.
     """
     # Serie constante: el z-score dejó y en NaN
     if np.isnan(y[0]):
@@ -1006,6 +1095,7 @@ def f_fmmi_T(y, x):
 
     J = _n_lags_sacf(x)
     j_max = min(40, int(np.ceil(J / 2)))
+    umbral = SACF_PROMINENCIA * _irregularidad(y, x)
 
     # S-ACF en los lags 0 .. j_max (comparte la caché con los demás features)
     rho = _sacf_hasta(y, x, j_max + 1)
@@ -1018,10 +1108,13 @@ def f_fmmi_T(y, x):
 
     # j es mínimo local si I_j < I_{j-1} y I_j < I_{j+1}, con j = 2 .. j_max - 1
     es_minimo = (r2[1:-1] < r2[:-2]) & (r2[1:-1] < r2[2:])
-    minimos = np.flatnonzero(es_minimo)
-    if minimos.size == 0:
-        return float(j_max)
-    return float(minimos[0] + 2)  # es_minimo[q] corresponde al lag j = q + 2
+    # Los mínimos de rho_j^2 son los de |rho_j|; la prominencia se mide en |rho|
+    abs_rho = np.abs(rho)
+    for q in np.flatnonzero(es_minimo):
+        j = q + 2  # es_minimo[q] corresponde al lag j = q + 2
+        if _decidir_minimo(abs_rho, j, umbral, completo=True, inicio=1):
+            return _acotar_en_n(float(j), len(y))
+    return _acotar_en_n(float(j_max), len(y))
 
 
 @registrar_feature("CO_HistogramAMI_even_2_5_T", usa_grilla=True)
@@ -1066,11 +1159,16 @@ def f_periodicity_wang_T(y, x):
     """
     Período dominante (en unidades de dt_ref) como el primer pico de la
     autocovarianza de los residuos de un spline cúbico, según Wang et al. (2007).
-    Si ningún pico cumple las condiciones, devuelve 0.
+    El pico debe superar a su valle anterior en max(0.01, umbral * N_ss / N),
+    con umbral = SACF_PROMINENCIA * irregularidad. Devuelve el lag del pico,
+    como catch22, acotado en N. Si ningún pico cumple las condiciones,
+    devuelve 0.
     """
     # Serie constante: el z-score dejó y en NaN
     if np.isnan(y[0]):
         return np.nan
+
+    umbral = SACF_PROMINENCIA * _irregularidad(y, x)
 
     # --- 1) Spline cúbico con un nudo interior en el tiempo de la muestra central
     # Base: 1, t, t^2, t^3, (t - t_kappa)_+^3, con kappa = floor(N/2) (1-based)
@@ -1092,6 +1190,7 @@ def f_periodicity_wang_T(y, x):
     K = int(np.ceil(J / 3))
     dt_ref = np.median(np.diff(x))
     tol = 1e-6 * dt_ref
+    subida_minima = max(0.01, umbral * suma_cuadrados / len(u))
 
     def buscar(rho):
         # acf[i] corresponde al lag j = i + 1 (igual que en catch22)
@@ -1106,18 +1205,18 @@ def f_periodicity_wang_T(y, x):
         valles = np.flatnonzero((entra < 0) & (sale > 0)) + 1
         picos = np.flatnonzero((entra > 0) & (sale < 0)) + 1
 
-        # --- 4) Primer pico con un valle antes, que lo supere en >= 0.01 y sea >= 0
+        # --- 4) Primer pico con un valle antes, que lo supere en >= subida_minima y sea >= 0
         for p in picos:
             antes = valles[valles < p]
             if antes.size == 0:
                 continue
             q = antes[-1]  # valle más cercano antes del pico
-            if acf[p] - acf[q] >= 0.01 and acf[p] >= 0:
-                return float(p)  # índice base cero del pico = k* - 1
+            if acf[p] - acf[q] >= subida_minima and acf[p] >= 0:
+                return float(p + 1)  # acf[p] es el lag p + 1: se devuelve el lag, como catch22
         return None
 
     # Se revisan los lags 0..K (rho incluye el lag 0, que buscar descarta)
-    return _buscar_en_sacf(u, x, buscar, limite=K + 1, centinela=0.0)
+    return _acotar_en_n(_buscar_en_sacf(u, x, buscar, limite=K + 1, centinela=0.0), len(y))
 
 
 @registrar_feature("FC_LocalSimple_mean1_tauresrat_T", usa_grilla=True)

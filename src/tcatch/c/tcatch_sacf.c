@@ -26,9 +26,12 @@ int64_t tc_n_lags_sacf(const double *x, int64_t n, double dt_ref) {
     return (int64_t)jf;
 }
 
+/* S-ACF de los lags j_ini .. j_fin - 1, dividida por el peso medio w̄_j de los
+ * pares válidos de cada lag (corrección de la versión 0.2.0; ver la referencia,
+ * _sacf_lags). Si out_wbar no es NULL, guarda también w̄_j. */
 int tc_sacf_serie_hasta(const double *y, const double *x, int64_t n, double dt_ref,
                         int64_t j_ini, int64_t j_fin, double sum_y2, double *out_rho,
-                        const volatile int *cancel_flag) {
+                        double *out_wbar, const volatile int *cancel_flag) {
     if (n <= 0 || j_fin <= j_ini) {
         return TC_ERR_OK;
     }
@@ -41,6 +44,8 @@ int tc_sacf_serie_hasta(const double *y, const double *x, int64_t n, double dt_r
         }
         double k = (double)j * dt_ref;
         double acc = 0.0;
+        double suma_w = 0.0;
+        int64_t n_pares = 0;
         int64_t p = 0;
 
         for (int64_t i = 0; i < n; ++i) {
@@ -66,8 +71,15 @@ int tc_sacf_serie_hasta(const double *y, const double *x, int64_t n, double dt_r
             }
             double w = 1.0 / (1.0 + d_sel / dt_ref);
             acc += y[i] * y[sel] * w;
+            suma_w += w;
+            n_pares++;
         }
-        out_rho[j - j_ini] = acc / sum_y2;
+        /* Todo lag j < J tiene al menos un par válido (i = 0), así que w̄ > 0 */
+        double w_bar = (n_pares > 0) ? suma_w / (double)n_pares : 1.0;
+        out_rho[j - j_ini] = (acc / sum_y2) / w_bar;
+        if (out_wbar != NULL) {
+            out_wbar[j - j_ini] = w_bar;
+        }
     }
     return TC_ERR_OK;
 }
@@ -80,18 +92,57 @@ int tc_sacf_primaria_hasta(tc_workspace *ws, int64_t j_fin) {
         return TC_ERR_OK;
     }
     double *rho = (double *)tc_asegurar_buf(&ws->sacf_rho, j_fin, sizeof(double));
-    if (rho == NULL) {
+    double *wbar = (double *)tc_asegurar_buf(&ws->sacf_wbar, j_fin, sizeof(double));
+    if (rho == NULL || wbar == NULL) {
         return TC_ERR_MEMORIA;
     }
     const double *y = (const double *)ws->y_buf.ptr;
     const double *x = (const double *)ws->x_buf.ptr;
     int rc = tc_sacf_serie_hasta(y, x, ws->n, ws->dt_ref, ws->sacf_calc, j_fin,
-                                 ws->sum_y2, rho + ws->sacf_calc, ws->cancel_flag);
+                                 ws->sum_y2, rho + ws->sacf_calc, wbar + ws->sacf_calc,
+                                 ws->cancel_flag);
     if (rc != TC_ERR_OK) {
         return rc;
     }
     ws->sacf_calc = j_fin;
     return TC_ERR_OK;
+}
+
+/* Irregularidad de la serie: mediana de 1 - w̄_j en los lags
+ * 1 .. SACF_LAGS_IRREGULARIDAD (los que existan). Es 0 con muestreo regular:
+ * los valores menores que 1e-9 son redondeo y se llevan a 0. */
+double tc_irregularidad(tc_workspace *ws, int *err) {
+    if (ws->irregularidad_cache >= 0.0) {
+        return ws->irregularidad_cache;
+    }
+    int64_t lim = (int64_t)SACF_LAGS_IRREGULARIDAD + 1;
+    if (lim > ws->J) {
+        lim = ws->J;
+    }
+    int rc = tc_sacf_primaria_hasta(ws, lim);
+    if (rc != TC_ERR_OK) {
+        *err = rc;
+        return NAN;
+    }
+    double irregularidad = 0.0;
+    int64_t m = lim - 1;
+    if (m > 0) {
+        const double *wbar = (const double *)ws->sacf_wbar.ptr;
+        double *d = (double *)tc_asegurar_buf(&ws->tmp_d5, m, sizeof(double));
+        if (d == NULL) {
+            *err = TC_ERR_MEMORIA;
+            return NAN;
+        }
+        for (int64_t j = 1; j <= m; ++j) {
+            d[j - 1] = 1.0 - wbar[j];
+        }
+        irregularidad = tc_mediana_in_place(d, m);
+        if (irregularidad < 1e-9) {
+            irregularidad = 0.0;
+        }
+    }
+    ws->irregularidad_cache = irregularidad;
+    return irregularidad;
 }
 
 double tc_sacf_primaria_primer_cero(tc_workspace *ws, int *err) {

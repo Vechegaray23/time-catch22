@@ -23,8 +23,10 @@ from tests.utilidades_test import ref, requiere_oraculo
 
 RUTA_REFERENCIA = pathlib.Path(__file__).resolve().parent / "referencia" / "tcatch.py"
 
-# SHA-256 de tests/referencia/tcatch.py con los cambios autorizados (versión 0.1.0)
-SHA256_REFERENCIA = "3a7593d21ba1fef82f92b00588c55adf6f9b081a48551c96a930e42ab98bfa44"
+# SHA-256 de tests/referencia/tcatch.py con los cambios autorizados (versión 0.2.0:
+# S-ACF dividida por el peso medio, prominencia mínima en los extremos, centinela
+# N y PeriodicityWang en lags; ver DECISIONES.md, sección 10)
+SHA256_REFERENCIA = "4c7c6196b28159ab252645ca28934be52079fd81caae7b00ce4298659c3e680a"
 
 MOTIVO_CONSTANTE = "serie constante (desviación estándar nula)"
 MOTIVO_FUERA_RANGO = "valores fuera de rango numérico (media o desviación no finita)"
