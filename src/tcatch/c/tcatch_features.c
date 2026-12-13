@@ -447,7 +447,7 @@ static double feat_periodicity_wang(tc_workspace *ws, int *err) {
     double dt_ref = ws->dt_ref;
     int64_t J = ws->J;
 
-    double umbral = SACF_PROMINENCIA * tc_irregularidad(ws, err);
+    double umbral_prom = SACF_PROMINENCIA * tc_irregularidad(ws, err);
     if (*err != TC_ERR_OK) {
         return NAN;
     }
@@ -487,7 +487,7 @@ static double feat_periodicity_wang(tc_workspace *ws, int *err) {
     }
 
     double tol = 1e-6 * dt_ref;
-    double subida_minima = umbral * sum_u2 / (double)n;
+    double subida_minima = umbral_prom * sum_u2 / (double)n;
     if (subida_minima < 0.01) {
         subida_minima = 0.01;
     }
